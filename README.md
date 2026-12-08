@@ -198,6 +198,32 @@ If refresh starts failing (revoked grant, or a token that lapsed before this was
 
 **Secrets:** never commit app secrets or access tokens. If a secret is pasted into chat or committed, rotate it in the Meta dashboard immediately.
 
+## Instagram keyword bot
+
+Sends a preset DM when someone DMs or comments a keyword on @wompbass, like ManyChat's keyword flows. Design and status: [`docs/instagram-keyword-bot-plan.md`](docs/instagram-keyword-bot-plan.md). **In progress:** Phase 1 (token) is built; the webhook and keyword replies come next.
+
+It's kept apart from the rest of the site:
+
+- Code lives only in `lib/ig-bot/*` and `app/api/ig-bot/*`. No page imports it.
+- It uses the **Music Ad Creator** Meta app (Instagram app ID `990108593430393`), not the app behind `INSTAGRAM_*`. Its env vars are all `IG_BOT_*` (see `.env.example`).
+- Its database tables are all `ig_bot_*` and its migrations only add tables. Migrations run during `npm run build`, so a broken one would block every deploy.
+
+### Token
+
+The bot has its own long-lived token for @wompbass with `instagram_business_basic`, `_manage_messages` and `_manage_comments`. **The website owns this token and is the only thing that refreshes it.** `~/code/reel_insights` has a separate token from its own login and refreshes that one itself; neither touches the other's.
+
+- Stored encrypted in the one-row `ig_bot_token` table, with a key derived from `GATE_SESSION_SECRET` (or `IG_BOT_TOKEN_KEY` if set). Rotating that secret means re-running step 3 below. It's never shown in a browser or logged.
+- `/api/ig-bot/cron/daily` (`vercel.json`) refreshes it once it's a day old, verifies it still belongs to `IG_BOT_ACCOUNT_ID`, and alerts Discord (`[ig-bot]`) on any failure or if expiry gets within 14 days. Until `IG_BOT_ENABLED=true`, a missing token doesn't alert.
+
+### One-time setup
+
+1. Meta dashboard → Music Ad Creator → Use cases → Instagram API → **API setup with Instagram login → Set up Instagram business login → Business login settings**: add `https://www.djwomp.com/api/ig-bot/oauth/callback` to the OAuth redirect URIs.
+2. Vercel env (Production): `IG_BOT_APP_ID` and `IG_BOT_ACCOUNT_ID` (values in `.env.example`), and `IG_BOT_APP_SECRET` (paste it from the same Meta screen, marked Sensitive). Redeploy.
+3. Sign in at `/admin/login`, then open `/api/ig-bot/oauth/start` and approve as @wompbass. The page confirms the account and how long the token lasts.
+4. Check it: `vercel crons run /api/ig-bot/cron/daily` should return `"action":"fresh"`.
+
+If refresh ever fails for good (password change, revoked access), repeat step 3.
+
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
 ## Learn More
