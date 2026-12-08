@@ -19,10 +19,30 @@ Companion to [`instagram-keyword-bot-brief.md`](instagram-keyword-bot-brief.md).
   - Webhooks are set on the app's Instagram object, and payloads follow the Facebook Login format.
   - Message IDs use a different format.
   - Both setups can run side by side, and webhooks arrive twice while they do.
-- **Not confirmed for Unified login:** private replies to comments, which the comment flow depends on, and the exact webhook payloads.
+- **Confirmed later the same day (see "Switching to Unified login" below):** private replies and comment webhooks both work on Unified login. The exact messages payload isn't documented.
 - **Cost of switching later:** Advanced Access is granted per permission, so approval for `instagram_business_*` wouldn't carry over to `instagram_*`. Migrating after App Review means a second review.
 - **Decision:** build Phases 2–3 on Instagram login. It already works with tester accounts and Standard Access, and Phase 1 is built on it. **Before submitting App Review**, re-check whether Unified login supports private replies and comment webhooks. If it does, migrate first so there's only one review. The Graph client (`lib/ig-bot/graph.ts`) and token store are small on purpose so that swap stays cheap.
 - **Business portfolio:** Unified login requires the app to be owned by a business portfolio. Music Ad Creator is owned by **Liminal Bass Events**. If that portfolio is being shut down, move the app to a womp-owned portfolio first; don't delete the portfolio with the app in it. This matters for either setup.
+
+**Switching to Unified login** (Meta docs read 2026-12-08)
+
+What carries over:
+- The sends are the same shape: `POST /{ig-user-id}/messages` for DMs and private replies (`recipient.comment_id`), and `POST /{comment-id}/replies` for public replies. Only the host changes, to `graph.facebook.com`.
+- The @wompbass account ID is the same in both setups. No Facebook Page is needed.
+- The callback URL can stay the same, and both setups can run side by side during the switch (expect duplicate webhooks while they do).
+
+What changes in code (about a day, plus testing with tester accounts):
+- **Login and token.** A Facebook Login for Business configuration (`config_id`), and a code exchange at `graph.facebook.com/oauth/access_token` with the **Meta** app ID and secret, not the Instagram ones. Then `/me/assigned_instagram_accounts`. The token is a Business Integration System User token, and you choose whether it expires when creating the configuration. "Never" would make the daily refresh unnecessary. Rewrites `oauth/start`, `oauth/callback`, `settings.ts` and `token-maintenance.ts`.
+- **Webhooks.** Signed with the Meta app secret. Subscribed on the app plus `POST /{ig-id}/subscribed_apps` with the new token, since Instagram Login subscriptions don't carry over. Comment payloads use `value.comment_id` where Instagram Login uses `value.id`. Messages "follow the Facebook Login for Business format", with no full example, so capture real payloads in logging-only mode before switching sends over.
+- **IDs.** Message IDs use a different format. Docs don't say whether a fan's Instagram-scoped ID is the same in both setups. Harmless here: `ig_bot_sends` only lives 8 days.
+- **Permissions.** `instagram_manage_messages` / `_manage_comments` (plus `instagram_basic`) replace the `instagram_business_*` ones and need their own App Review.
+
+What it depends on:
+- **Business portfolio.** Required. The token belongs to the portfolio and stops working if @wompbass moves to another portfolio. So settle which portfolio owns the app and @wompbass **before** switching.
+- **Business verification.** Unified login lists it as "required for production access". The app dashboard's Verification page says the same for Advanced Access in general. **Liminal Bass Events is Unverified**, so verification is on the critical path for public fans either way.
+- Unsupported at launch: Handover Protocol, login through the Instagram app, the API integration helper. The bot uses none of these.
+
+**Recommended order:** pick the owning portfolio → business verification → switch to Unified login (logging only first, then sends) → one App Review. If verification turns out to be quick and the switch isn't wanted yet, App Review on Instagram login still works; a later switch then means a second review.
 
 **Permissions**
 - `instagram_business_basic`, `_manage_comments`, `_manage_insights` and `_manage_messages` are all added. All show **"Ready for testing"**, which means **Standard Access only**. None have Advanced Access.
@@ -50,7 +70,9 @@ Companion to [`instagram-keyword-bot-brief.md`](instagram-keyword-bot-brief.md).
 - Quin turned on "Allow access to messages".
 - Privacy policy URL changed to `https://djwomp.com/privacy` (Liminal Bass is being shut down). That page still has to describe the bot and the Meta app's other uses before App Review.
 - Instagram Testers invited: `the.bronze.sun` and `plead___the___fifth`. Both are pending until each account accepts (Instagram → Settings → Website permissions / Apps and websites → Tester invites).
-- App icon: 1024×1024 made from `public/assets/mascot_white.png` (white octopus on black). Quin uploads it by hand, because the page only takes it through the file picker. Category is still empty; both are required before App Review.
+- App icon: 1024×1024 made from `public/assets/mascot_white.png` (white octopus on black). Quin uploaded it and set Category to Utility & productivity.
+- Quin renamed the app **womp** (Meta app ID unchanged). The Instagram app name was synced to **womp - IG**; Meta adds the " - IG" suffix.
+- `/privacy` now describes the bot (what's stored, the 8-day deletion, how to ask for removal). For Meta's "User data deletion" field: `https://www.djwomp.com/privacy#removing-your-data`.
 
 ## 1. Changes to the brief
 
