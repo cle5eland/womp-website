@@ -200,7 +200,7 @@ If refresh starts failing (revoked grant, or a token that lapsed before this was
 
 ## Instagram keyword bot
 
-Sends a preset DM when someone DMs or comments a keyword on @wompbass, like ManyChat's keyword flows. Design and status: [`docs/instagram-keyword-bot-plan.md`](docs/instagram-keyword-bot-plan.md). **In progress:** Phase 1 (token) is live. Phase 2 (webhook, logging only: it verifies and logs events but sends nothing) is built; keyword replies come next.
+Sends a preset DM when someone DMs or comments a keyword on @wompbass, like ManyChat's keyword flows. Design and status: [`docs/instagram-keyword-bot-plan.md`](docs/instagram-keyword-bot-plan.md). **Status:** keyword replies ("now" mode) are built. Until Meta grants Advanced Access through App Review, only accounts with a role on the app (admins and Instagram Testers) trigger it. "Release" mode (confirm now, send on release day) comes later.
 
 It's kept apart from the rest of the site:
 
@@ -231,7 +231,19 @@ If refresh ever fails for good (password change, revoked access), repeat step 3.
 - **GET** is Meta's subscription handshake, checked against `IG_BOT_VERIFY_TOKEN`.
 - **POST** rejects anything whose `X-Hub-Signature-256` doesn't match an HMAC of the raw body with `IG_BOT_APP_SECRET` (403).
 - With `IG_BOT_ENABLED` off, it acknowledges events and does nothing.
-- Right now it only logs one line per event (`[ig-bot] dm mid=… from=… chars=…`). Message text is never logged.
+- Otherwise it answers 200 right away and handles the events after the response. Each event gets one log line (`[ig-bot] dm mid=… from=… chars=… keyword=… action=…`). Message text is never logged.
+
+### Keywords
+
+Keywords and every word the bot sends live in [`lib/ig-bot/config.ts`](lib/ig-bot/config.ts). The bot never writes text of its own; to change a reply, edit that file and deploy. `node --test lib/ig-bot/*.test.ts` checks the file (and pins the approved text).
+
+- A keyword matches anywhere in a DM or comment, ignoring case (`DONTSTOP`, `dontstop`, `#DontStop!`).
+- **DM** with the keyword → the bot DMs back `dmText`.
+- **Comment** with the keyword, on any post → the bot sends `dmText` as a private reply (Meta allows one per comment, within 7 days), then, only if that went through, posts one of `publicReplies` at random under the comment.
+- Each DM or comment is acted on **at most once**: a row in `ig_bot_sends` is written before sending and nothing is retried. A send that times out is recorded as `unknown`.
+- **Throttle:** someone who already got a keyword on a channel in the last 24 hours (`IG_BOT_THROTTLE_HOURS`) gets nothing for repeating it there. A DM and a comment are throttled separately, so a fan who can't find the private reply can still DM the keyword.
+- `IG_BOT_DRY_RUN=true` logs what would be sent without sending. `IG_BOT_ENABLED` off stops everything.
+- Failures alert Discord (`[ig-bot] …`). `ig_bot_sends` keeps sender IDs and outcomes, never text, and the daily cron deletes rows older than 8 days.
 
 Setup, in the Meta dashboard → Music Ad Creator → Use cases → Instagram API → API setup with Instagram login → **3. Configure webhooks**:
 

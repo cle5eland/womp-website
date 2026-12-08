@@ -1,12 +1,14 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
+import { respondToEvents } from "@/lib/ig-bot/respond";
 import {
+  botDryRun,
   botEnabled,
   readBotSettings,
   readVerifyToken,
+  throttleHours,
 } from "@/lib/ig-bot/settings";
 import {
-  describeEvent,
   handshakeChallenge,
   parseWebhook,
   verifySignature,
@@ -15,8 +17,10 @@ import {
 /**
  * Instagram webhook for the keyword bot (`messages` and `comments` fields).
  *
- * Phase 2: verify and log only. Nothing is sent to anyone. Every event gets
- * one log line with IDs and the text length, never the text itself.
+ * Verifies the signature, acknowledges Meta right away, then replies to
+ * keyword DMs and comments after the response (lib/ig-bot/respond.ts).
+ * Every event gets one log line with IDs and the text length, never the text.
+ * IG_BOT_DRY_RUN=true logs what would be sent instead of sending.
  *
  * Registered in the Meta dashboard as
  * https://www.djwomp.com/api/ig-bot/webhook (www, so Meta never has to follow
@@ -49,7 +53,8 @@ export async function POST(request: Request) {
     console.warn(`[ig-bot] webhook not configured: missing ${result.missing.join(", ")}`);
     return new NextResponse("Not configured", { status: 500 });
   }
-  const { appSecret, accountId } = result.settings;
+  const settings = result.settings;
+  const { appSecret, accountId } = settings;
 
   // Verify before anything else, over the exact bytes Meta sent.
   const raw = new Uint8Array(await request.arrayBuffer());
@@ -72,8 +77,16 @@ export async function POST(request: Request) {
     return new NextResponse("EVENT_RECEIVED", { status: 200 });
   }
 
-  for (const event of parseWebhook(body, accountId)) {
-    console.log(`[ig-bot] ${describeEvent(event)} action=logged-only`);
-  }
+  const events = parseWebhook(body, accountId);
+  const options = { dryRun: botDryRun(), throttleHours: throttleHours() };
+  // Meta wants a fast 200 and redelivers slow ones; the sends happen after
+  // the response. Redeliveries are caught by the event_key dedupe anyway.
+  after(async () => {
+    try {
+      await respondToEvents(events, settings, options);
+    } catch (err) {
+      console.error(`[ig-bot] webhook handling failed: ${(err as Error)?.name ?? "error"}`);
+    }
+  });
   return new NextResponse("EVENT_RECEIVED", { status: 200 });
 }
