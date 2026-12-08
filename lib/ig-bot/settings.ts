@@ -63,6 +63,15 @@ export function readBotSettings(): SettingsResult {
 }
 
 /**
+ * The verify token Meta sends back in the webhook subscription handshake.
+ * Typed into the Meta dashboard alongside the callback URL. Not a strong
+ * secret (every POST is authenticated by its signature instead), but random.
+ */
+export function readVerifyToken(): string | null {
+  return read("IG_BOT_VERIFY_TOKEN") ?? null;
+}
+
+/**
  * True when the bot is meant to be running. Until then, a missing token is
  * expected and the daily cron stays quiet instead of alerting.
  */

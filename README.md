@@ -200,7 +200,7 @@ If refresh starts failing (revoked grant, or a token that lapsed before this was
 
 ## Instagram keyword bot
 
-Sends a preset DM when someone DMs or comments a keyword on @wompbass, like ManyChat's keyword flows. Design and status: [`docs/instagram-keyword-bot-plan.md`](docs/instagram-keyword-bot-plan.md). **In progress:** Phase 1 (token) is built; the webhook and keyword replies come next.
+Sends a preset DM when someone DMs or comments a keyword on @wompbass, like ManyChat's keyword flows. Design and status: [`docs/instagram-keyword-bot-plan.md`](docs/instagram-keyword-bot-plan.md). **In progress:** Phase 1 (token) is live. Phase 2 (webhook, logging only: it verifies and logs events but sends nothing) is built; keyword replies come next.
 
 It's kept apart from the rest of the site:
 
@@ -223,6 +223,21 @@ The bot has its own long-lived token for @wompbass with `instagram_business_basi
 4. Check it: `vercel crons run /api/ig-bot/cron/daily` should return `"action":"fresh"`.
 
 If refresh ever fails for good (password change, revoked access), repeat step 3.
+
+### Webhook
+
+`/api/ig-bot/webhook` receives Meta's `messages` and `comments` events.
+
+- **GET** is Meta's subscription handshake, checked against `IG_BOT_VERIFY_TOKEN`.
+- **POST** rejects anything whose `X-Hub-Signature-256` doesn't match an HMAC of the raw body with `IG_BOT_APP_SECRET` (403).
+- With `IG_BOT_ENABLED` off, it acknowledges events and does nothing.
+- Right now it only logs one line per event (`[ig-bot] dm mid=… from=… chars=…`). Message text is never logged.
+
+Setup, in the Meta dashboard → Music Ad Creator → Use cases → Instagram API → API setup with Instagram login → **3. Configure webhooks**:
+
+1. Callback URL `https://www.djwomp.com/api/ig-bot/webhook`, verify token = `IG_BOT_VERIFY_TOKEN`, then **Verify and save**.
+2. Subscribe the `messages` and `comments` fields.
+3. Check @wompbass's **Webhook Subscription** toggle under "2. Generate access tokens" is On.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
