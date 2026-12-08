@@ -7,7 +7,22 @@ Companion to [`instagram-keyword-bot-brief.md`](instagram-keyword-bot-brief.md).
 **Meta app**
 - **Music Ad Creator** (Meta app ID `613955237848177`) is **Published**. Business portfolio: Liminal Bass Events.
 - Instagram app "Music Ad Creator-IG" has ID **`990108593430393`**, which matches `reel_insights`.
-- The portal now calls "API setup with Instagram login" **legacy** and recommends "Unified login", which uses Facebook Login for Business with a never-expiring system-user token. Instagram login still works and is what `reel_insights` already uses, so v1 stays on it. Revisit if Meta announces an end date.
+- The portal now calls "API setup with Instagram login" **legacy** and recommends "Unified login". See "Instagram login vs Unified login" below.
+
+**Instagram login vs Unified login** (Meta's migration guide, read 2026-12-08)
+- **No end date.** The guide says existing integrations keep working with "no end date yet". Instagram login just gets no new features, and new apps can't set it up. Music Ad Creator already has it.
+- **What Unified login changes:**
+  - It runs on Facebook Login for Business with the Meta app ID and secret, not the Instagram ones.
+  - The host is `graph.facebook.com`, and sends go to `/{ig-user-id}/messages`.
+  - The token is a "Business Integration System User" token. Whether it expires depends on configuration, so it doesn't automatically remove the need for a refresh job.
+  - Permissions become `instagram_manage_messages` / `instagram_manage_comments`. On this app those still say "Add to App Review", with no access yet.
+  - Webhooks are set on the app's Instagram object, and payloads follow the Facebook Login format.
+  - Message IDs use a different format.
+  - Both setups can run side by side, and webhooks arrive twice while they do.
+- **Not confirmed for Unified login:** private replies to comments, which the comment flow depends on, and the exact webhook payloads.
+- **Cost of switching later:** Advanced Access is granted per permission, so approval for `instagram_business_*` wouldn't carry over to `instagram_*`. Migrating after App Review means a second review.
+- **Decision:** build Phases 2–3 on Instagram login. It already works with tester accounts and Standard Access, and Phase 1 is built on it. **Before submitting App Review**, re-check whether Unified login supports private replies and comment webhooks. If it does, migrate first so there's only one review. The Graph client (`lib/ig-bot/graph.ts`) and token store are small on purpose so that swap stays cheap.
+- **Business portfolio:** Unified login requires the app to be owned by a business portfolio. Music Ad Creator is owned by **Liminal Bass Events**. If that portfolio is being shut down, move the app to a womp-owned portfolio first; don't delete the portfolio with the app in it. This matters for either setup.
 
 **Permissions**
 - `instagram_business_basic`, `_manage_comments`, `_manage_insights` and `_manage_messages` are all added. All show **"Ready for testing"**, which means **Standard Access only**. None have Advanced Access.
@@ -168,9 +183,9 @@ vercel cron (daily) ─▶ /api/ig-bot/cron/daily ─ refresh token if >24h old 
 
 **Phase 1: foundation (code done 2026-12-08, branch `instagram-keyword-bot`)**
 - Migration, env vars, the OAuth mint route and the stored token. Quin mints the token. Daily refresh cron.
-- Still to do before it's live: register the redirect URI in Meta, set the env vars in Vercel, deploy, mint the token (README → Instagram keyword bot → One-time setup).
+- Live: token minted for @wompbass on 2026-12-08 (production log `[ig-bot] token minted for @wompbass; ~60 days`).
 
-**Phase 2: webhook in dry-run**
+**Phase 2: webhook in dry-run (code done 2026-12-08, branch `ig-bot-phase-2`)**
 - GET/POST handler, signature check, event parsing, logging only.
 - With Quin's OK: save the callback URL and verify token in the dashboard, subscribe `messages` + `comments`, and call `POST /me/subscribed_apps`.
 - Watch real events arrive in Vercel logs.
