@@ -154,7 +154,7 @@ vercel cron (daily) ─▶ /api/ig-bot/cron/daily ─ refresh token if >24h old 
 
 ### Env vars (all new)
 
-`IG_BOT_APP_ID` (990108593430393), `IG_BOT_APP_SECRET`, `IG_BOT_VERIFY_TOKEN`, `IG_BOT_ACCOUNT_ID` (the @wompbass IG user ID), `IG_BOT_TOKEN_KEY` (optional; the stored token is encrypted with a key derived from `GATE_SESSION_SECRET` by default), `IG_BOT_ENABLED`, `IG_BOT_DRY_RUN`, optional `IG_BOT_OAUTH_REDIRECT_URI` and `IG_BOT_GRAPH_VERSION`. Reused: `DATABASE_URL`, `CRON_SECRET`, `DISCORD_ALERT_WEBHOOK_URL`.
+`IG_BOT_APP_ID` (990108593430393), `IG_BOT_APP_SECRET`, `IG_BOT_VERIFY_TOKEN`, `IG_BOT_ACCOUNT_ID` (the @wompbass IG user ID), `IG_BOT_TOKEN_KEY` (optional; the stored token is encrypted with a key derived from `GATE_SESSION_SECRET` by default), `IG_BOT_ENABLED`, `IG_BOT_DRY_RUN`, `IG_BOT_THROTTLE_HOURS` (optional, default 24), optional `IG_BOT_OAUTH_REDIRECT_URI` and `IG_BOT_GRAPH_VERSION`. Reused: `DATABASE_URL`, `CRON_SECRET`, `DISCORD_ALERT_WEBHOOK_URL`.
 
 ### Keyword config shape
 
@@ -185,14 +185,22 @@ vercel cron (daily) ─▶ /api/ig-bot/cron/daily ─ refresh token if >24h old 
 - Migration, env vars, the OAuth mint route and the stored token. Quin mints the token. Daily refresh cron.
 - Live: token minted for @wompbass on 2026-12-08 (production log `[ig-bot] token minted for @wompbass; ~60 days`).
 
-**Phase 2: webhook in dry-run (code done 2026-12-08, branch `ig-bot-phase-2`)**
+**Phase 2: webhook in dry-run (live 2026-12-08)**
 - GET/POST handler, signature check, event parsing, logging only.
 - With Quin's OK: save the callback URL and verify token in the dashboard, subscribe `messages` + `comments`, and call `POST /me/subscribed_apps`.
 - Watch real events arrive in Vercel logs.
+- Live: callback saved and verified, `messages` + `comments` subscribed, and a DM from tester `plead___the___fifth` logged as `[ig-bot] dm … chars=11` (2026-12-08).
 
-**Phase 3: `now` mode live**
-- DM replies, comment private replies with a quick-reply button, dedupe, throttle.
+**Phase 3: `now` mode live (code done 2026-12-08, branch `ig-bot-phase-3`)**
+- DM replies, comment private replies, dedupe, throttle.
 - Test with a role account, then a non-role friend account.
+- First keyword, approved by Quin: **DONTSTOP**, on DMs and comments on all posts. DM text and three public replies (one picked at random, posted only after the private reply succeeds) are in `lib/ig-bot/config.ts`.
+- Changes from the plan above, at Quin's direction:
+  - Matching is **case-insensitive substring**, not whole-word ("any message or comment containing the text DONTSTOP"). Fine for a long, unusual keyword; revisit for short ones.
+  - **No quick-reply button** on the private reply for now; it isn't needed for `now` mode. Add it with release mode (§2), where it opens the 24-hour window.
+  - Public replies are on, with Quin's three exact strings.
+  - Throttle is per person + keyword + **channel** (24 h), so a commenter who misses the private reply in Requests can still DM the keyword.
+- Tables: `ig_bot_sends` (migration 0005) does dedupe, throttle and outcomes in one table; separate `ig_bot_events` wasn't needed, because only keyword matches are stored.
 
 **Phase 4: `release` mode**
 - Subscribers, confirmation text, automatic switch at `release_at`, release job plus manual trigger, and a dry-run of the release job first.

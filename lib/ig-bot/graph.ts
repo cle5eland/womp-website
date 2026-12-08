@@ -212,6 +212,75 @@ export async function refreshLongLived(token: string): Promise<{
   return { ...parsed, usedQueryFallback: true };
 }
 
+/**
+ * Sends a text DM from the account. `recipient` is either a person
+ * (`{ id: <IGSID> }`, a reply to their DM) or a comment
+ * (`{ comment_id }`, Meta's one-time private reply to that comment).
+ * Returns Meta's message ID.
+ */
+export async function sendTextMessage(input: {
+  token: string;
+  graphVersion: string;
+  accountId: string;
+  recipient: { id: string } | { comment_id: string };
+  text: string;
+}): Promise<{ messageId: string | null }> {
+  const label = "send message";
+  const secrets = [input.token];
+  const url = new URL(`${GRAPH_HOST}/${input.graphVersion}/${input.accountId}/messages`);
+
+  const res = await send(
+    url,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${input.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        recipient: input.recipient,
+        message: { text: input.text },
+      }),
+    },
+    label,
+    secrets,
+  );
+  if (!res.ok) throw await toGraphError(res, label, secrets);
+  const body = await readJson<{ message_id?: string }>(res, label);
+  return { messageId: typeof body.message_id === "string" ? body.message_id : null };
+}
+
+/** Posts a public reply under a comment on one of the account's posts. */
+export async function replyToComment(input: {
+  token: string;
+  graphVersion: string;
+  commentId: string;
+  text: string;
+}): Promise<{ replyId: string | null }> {
+  const label = "comment reply";
+  const secrets = [input.token];
+  const url = new URL(
+    `${GRAPH_HOST}/${input.graphVersion}/${encodeURIComponent(input.commentId)}/replies`,
+  );
+
+  const res = await send(
+    url,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${input.token}`,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ message: input.text }).toString(),
+    },
+    label,
+    secrets,
+  );
+  if (!res.ok) throw await toGraphError(res, label, secrets);
+  const body = await readJson<{ id?: string }>(res, label);
+  return { replyId: typeof body.id === "string" ? body.id : null };
+}
+
 /** The account a token belongs to. `userId` is the professional account ID. */
 export async function getMe(
   token: string,

@@ -78,3 +78,25 @@ export function readVerifyToken(): string | null {
 export function botEnabled(): boolean {
   return process.env.IG_BOT_ENABLED === "true";
 }
+
+/**
+ * IG_BOT_DRY_RUN=true: match keywords and log what would be sent, but send
+ * nothing to Instagram.
+ */
+export function botDryRun(): boolean {
+  return process.env.IG_BOT_DRY_RUN === "true";
+}
+
+const DEFAULT_THROTTLE_HOURS = 24;
+
+/**
+ * How long after answering someone the bot stays quiet if they send the same
+ * keyword again on the same channel (DM or comment). IG_BOT_THROTTLE_HOURS,
+ * a whole number; 0 turns the throttle off (handy while testing). Default 24.
+ */
+export function throttleHours(): number {
+  const raw = read("IG_BOT_THROTTLE_HOURS");
+  if (raw === undefined) return DEFAULT_THROTTLE_HOURS;
+  const hours = Number(raw);
+  return Number.isInteger(hours) && hours >= 0 ? hours : DEFAULT_THROTTLE_HOURS;
+}
