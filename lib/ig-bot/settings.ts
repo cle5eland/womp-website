@@ -2,12 +2,12 @@ import "server-only";
 
 /**
  * Environment for the Instagram keyword bot. Every variable is prefixed
- * `IG_BOT_` so the bot never reads or writes the site's own `INSTAGRAM_*`
- * settings, which belong to a different Meta app.
+ * `IG_BOT_`. The site's Instagram stats panel reads the same token, so these
+ * settings power both.
  */
 
 export type BotSettings = {
-  /** Instagram app ID of Music Ad Creator (990108593430393). */
+  /** Instagram app ID of the "womp" Meta app (990108593430393). */
   appId: string;
   /** Instagram app secret of the same app. Signs webhooks and token exchanges. */
   appSecret: string;

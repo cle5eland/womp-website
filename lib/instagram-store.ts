@@ -5,18 +5,14 @@ import { get as getGlobalConfigValue } from "@vercel/global-config";
 import type { InstagramStats } from "@/lib/instagram-types";
 
 /**
- * Durable state for the Instagram integration, kept in Vercel Global Config
- * (the current name for what used to be branded "Edge Config" — same store).
+ * The last good Instagram stats snapshot, kept in Vercel Global Config (the
+ * current name for what used to be branded "Edge Config").
  *
- * Two things live here, both written by the crons in `app/api/cron/*` and read
- * on the render path by `lib/instagram-stats.ts`:
- *
- *   - the current long-lived access token, because env vars baked into a
- *     serverless function can't be updated at runtime without a redeploy, and
- *     the whole point of the refresh cron is to rotate the token unattended;
- *   - the last successful stats snapshot, so a broken token degrades to
- *     slightly stale follower counts rather than a visible "unavailable"
- *     state on the page.
+ * The daily health cron (`app/api/cron/instagram-health`) writes it, and
+ * `lib/instagram-stats.ts` serves it when the live call fails, so a token
+ * problem shows slightly stale follower counts instead of an empty panel.
+ * (The access token itself is the Instagram keyword bot's, kept in the
+ * database: see `lib/ig-bot/token-store.ts`.)
  *
  * Reads go through `@vercel/global-config`'s default client, which resolves
  * its connection string as `GLOBAL_CONFIG ?? EDGE_CONFIG` — whichever one
@@ -25,8 +21,6 @@ import type { InstagramStats } from "@/lib/instagram-types";
  * Vercel API token — see README for scoping it to this project only.
  */
 
-export const TOKEN_KEY = "instagram_access_token";
-export const REFRESHED_AT_KEY = "instagram_token_refreshed_at";
 export const SNAPSHOT_KEY = "instagram_stats_snapshot";
 
 /**
@@ -50,25 +44,6 @@ async function readKey<T>(key: string): Promise<T | undefined> {
     );
     return undefined;
   }
-}
-
-/**
- * Current access token, preferring the cron-maintained Edge Config value over
- * the static env var. The env var remains the bootstrap value (and the only
- * source in local dev). Never throws.
- */
-export async function readAccessToken(): Promise<string | null> {
-  const stored = await readKey<string>(TOKEN_KEY);
-  if (typeof stored === "string" && stored.length > 0) return stored;
-  return process.env.INSTAGRAM_ACCESS_TOKEN ?? null;
-}
-
-/** When the refresh cron last succeeded, or `null` if it never has. */
-export async function readRefreshedAt(): Promise<Date | null> {
-  const raw = await readKey<string>(REFRESHED_AT_KEY);
-  if (typeof raw !== "string") return null;
-  const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
 /**
@@ -97,16 +72,16 @@ type EdgeConfigItem = { key: string; value: unknown };
  * current name in Vercel's API; the older `edge-config` path is still aliased
  * but this is the one the docs track).
  *
- * Deliberately does not include the response body in thrown errors: the
- * request body carries the access token, and these errors are relayed to a
- * Discord channel.
+ * Deliberately does not include the response body in thrown errors: Vercel
+ * can echo submitted values back, and these errors are relayed to a Discord
+ * channel.
  */
 async function upsertItems(items: EdgeConfigItem[]): Promise<void> {
   const edgeConfigId = process.env.EDGE_CONFIG_ID;
   const apiToken = process.env.VERCEL_API_TOKEN;
   if (!edgeConfigId || !apiToken) {
     throw new Error(
-      "Missing EDGE_CONFIG_ID or VERCEL_API_TOKEN — cannot persist Instagram state",
+      "Missing EDGE_CONFIG_ID or VERCEL_API_TOKEN — cannot store the Instagram stats snapshot",
     );
   }
 
@@ -148,16 +123,6 @@ async function extractVercelErrorCode(res: Response): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-export async function writeAccessToken(input: {
-  accessToken: string;
-  refreshedAtIso: string;
-}): Promise<void> {
-  await upsertItems([
-    { key: TOKEN_KEY, value: input.accessToken },
-    { key: REFRESHED_AT_KEY, value: input.refreshedAtIso },
-  ]);
 }
 
 export async function writeStatsSnapshot(stats: InstagramStats): Promise<void> {
