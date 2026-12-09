@@ -4,9 +4,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * Webhook verification and parsing for the Instagram keyword bot.
  *
  * Pure apart from node:crypto, so `node --test` can load it directly (see
- * `webhook.test.ts`). Payload shapes follow the Instagram API with Instagram
- * Login webhook docs; the Facebook Login variant is different and is not
- * handled here.
+ * `webhook.test.ts`). Payload shapes follow Meta's Instagram webhook docs for
+ * both login setups. They differ in one known place: a comment's ID is
+ * `value.id` under Instagram Login and `value.comment_id` under Unified login.
+ * Unified login's `messages` payload isn't documented separately, so it is
+ * parsed the same way and `describeShape` logs its structure (keys only) for
+ * checking against the real thing.
  */
 
 // ---------------------------------------------------------------------------
@@ -48,6 +51,23 @@ export function handshakeChallenge(
   const b = Buffer.from(verifyToken, "utf8");
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   return params.get("hub.challenge");
+}
+
+/**
+ * Which login setup sent a webhook, from the secret its signature verifies
+ * with: the Instagram app secret (Instagram Login) or the Meta app secret
+ * (Unified login). Null when neither matches.
+ */
+export function signatureSource(
+  rawBody: Uint8Array,
+  header: string | null,
+  secrets: { instagram: string; unified: string | null },
+): "instagram" | "unified" | null {
+  if (verifySignature(rawBody, header, secrets.instagram)) return "instagram";
+  if (secrets.unified && verifySignature(rawBody, header, secrets.unified)) {
+    return "unified";
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -153,7 +173,8 @@ function parseChange(change: Obj, accountId: string): BotEvent {
   const value = obj(change.value);
   const from = obj(value?.from);
   const fromId = str(from?.id);
-  const commentId = str(value?.id);
+  // Unified login sends `comment_id`; Instagram Login sends `id`.
+  const commentId = str(value?.comment_id) ?? str(value?.id);
   const text = typeof value?.text === "string" ? value.text : "";
 
   if (fromId === accountId) {
@@ -224,4 +245,31 @@ export function describeEvent(event: BotEvent): string {
     case "ignored":
       return `ignored ${event.source} (${event.reason})`;
   }
+}
+
+/**
+ * The structure of a webhook body with every value removed: object keys,
+ * array lengths, and the `field` names of changes. Safe to log (no IDs, no
+ * text); used to confirm Unified login's payloads match what the parser
+ * expects before the bot acts on them.
+ */
+export function describeShape(body: unknown, depth = 0): string {
+  if (depth > 6) return "…";
+  if (Array.isArray(body)) {
+    const first = body.length > 0 ? describeShape(body[0], depth + 1) : "";
+    return `[${body.length}${first ? ` ${first}` : ""}]`;
+  }
+  const o = obj(body);
+  if (!o) return typeof body;
+  const parts = Object.keys(o)
+    .sort()
+    .map((key) => {
+      if (key === "field" && typeof o[key] === "string") return `field=${o[key]}`;
+      if (key === "object" && typeof o[key] === "string") return `object=${o[key]}`;
+      const child = o[key];
+      return child && typeof child === "object"
+        ? `${key}:${describeShape(child, depth + 1)}`
+        : key;
+    });
+  return `{${parts.join(",")}}`;
 }

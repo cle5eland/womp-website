@@ -4,12 +4,33 @@ import "server-only";
  * Environment for the Instagram keyword bot. Every variable is prefixed
  * `IG_BOT_`. The site's Instagram stats panel reads the same token, so these
  * settings power both.
+ *
+ * Two Meta login setups are supported while the bot moves between them:
+ *   - "instagram": Instagram API with Instagram Login (graph.instagram.com,
+ *     Instagram app ID and secret). The original setup.
+ *   - "unified": Instagram API with Unified login (Facebook Login for
+ *     Business, graph.facebook.com, the Meta app ID and secret).
+ * IG_BOT_LOGIN picks the active one. Webhooks from the other setup are
+ * verified and logged but never acted on, so the bot never answers twice.
  */
+
+export type BotLogin = "instagram" | "unified";
+
+/** Meta app values for Unified login. All three are set, or none. */
+export type UnifiedSettings = {
+  /** Meta app ID of the "womp" app (613955237848177). Not secret. */
+  metaAppId: string;
+  /** Meta app secret (App settings → Basic). Signs Unified webhooks too. */
+  metaAppSecret: string;
+  /** ID of the Facebook Login for Business configuration. Not secret. */
+  configId: string;
+  redirectUri: string;
+};
 
 export type BotSettings = {
   /** Instagram app ID of the "womp" Meta app (990108593430393). */
   appId: string;
-  /** Instagram app secret of the same app. Signs webhooks and token exchanges. */
+  /** Instagram app secret of the same app. Signs Instagram Login webhooks and token exchanges. */
   appSecret: string;
   /** @wompbass's Instagram professional account ID (17841453318104821). */
   accountId: string;
@@ -23,9 +44,15 @@ export type BotSettings = {
   tokenKey: string;
   redirectUri: string;
   graphVersion: string;
+  /** Which setup sends replies and serves the stats panel. */
+  login: BotLogin;
+  /** Null until all of IG_BOT_META_APP_ID/_SECRET and IG_BOT_LOGIN_CONFIG_ID are set. */
+  unified: UnifiedSettings | null;
 };
 
 const DEFAULT_REDIRECT_URI = "https://www.djwomp.com/api/ig-bot/oauth/callback";
+const DEFAULT_UNIFIED_REDIRECT_URI =
+  "https://www.djwomp.com/api/ig-bot/oauth/unified/callback";
 const DEFAULT_GRAPH_VERSION = "v25.0";
 
 const REQUIRED = [
@@ -43,10 +70,41 @@ function read(name: string): string | undefined {
   return value ? value : undefined;
 }
 
+const UNIFIED_VARS = [
+  "IG_BOT_META_APP_ID",
+  "IG_BOT_META_APP_SECRET",
+  "IG_BOT_LOGIN_CONFIG_ID",
+] as const;
+
+function readUnified(): { unified: UnifiedSettings | null; missing: string[] } {
+  const missing: string[] = UNIFIED_VARS.filter((name) => !read(name));
+  if (missing.length > 0) return { unified: null, missing };
+  return {
+    unified: {
+      metaAppId: read("IG_BOT_META_APP_ID")!,
+      metaAppSecret: read("IG_BOT_META_APP_SECRET")!,
+      configId: read("IG_BOT_LOGIN_CONFIG_ID")!,
+      redirectUri:
+        read("IG_BOT_UNIFIED_REDIRECT_URI") ?? DEFAULT_UNIFIED_REDIRECT_URI,
+    },
+    missing: [],
+  };
+}
+
+/** IG_BOT_LOGIN=unified switches to Unified login; anything else is "instagram". */
+function readLogin(): BotLogin {
+  return read("IG_BOT_LOGIN") === "unified" ? "unified" : "instagram";
+}
+
 export function readBotSettings(): SettingsResult {
   const missing: string[] = REQUIRED.filter((name) => !read(name));
   const tokenKey = read("IG_BOT_TOKEN_KEY") ?? read("GATE_SESSION_SECRET");
   if (!tokenKey) missing.push("IG_BOT_TOKEN_KEY (or GATE_SESSION_SECRET)");
+  const login = readLogin();
+  const unified = readUnified();
+  // Unified login can't run on half its settings; the Instagram setup can
+  // run without any of them.
+  if (login === "unified") missing.push(...unified.missing);
   if (missing.length > 0 || !tokenKey) return { ok: false, missing };
 
   return {
@@ -58,6 +116,8 @@ export function readBotSettings(): SettingsResult {
       tokenKey,
       redirectUri: read("IG_BOT_OAUTH_REDIRECT_URI") ?? DEFAULT_REDIRECT_URI,
       graphVersion: read("IG_BOT_GRAPH_VERSION") ?? DEFAULT_GRAPH_VERSION,
+      login,
+      unified: unified.unified,
     },
   };
 }

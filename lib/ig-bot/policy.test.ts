@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   IG_BOT_SCOPES,
   buildAuthorizeUrl,
+  buildUnifiedAuthorizeUrl,
   daysUntil,
   expiresAtFrom,
   redactSecrets,
@@ -77,5 +78,24 @@ describe("buildAuthorizeUrl", () => {
     assert.equal(url.searchParams.get("state"), "abc");
     assert.deepEqual(url.searchParams.get("scope")?.split(","), [...IG_BOT_SCOPES]);
     assert.ok(!IG_BOT_SCOPES.includes("instagram_business_content_publish" as never));
+  });
+});
+
+describe("buildUnifiedAuthorizeUrl", () => {
+  it("uses config_id instead of scope", () => {
+    const url = new URL(
+      buildUnifiedAuthorizeUrl({
+        metaAppId: "613955237848177",
+        configId: "cfg1",
+        redirectUri: "https://www.djwomp.com/api/ig-bot/oauth/unified/callback",
+        state: "abc",
+      }),
+    );
+    assert.equal(url.origin + url.pathname, "https://www.facebook.com/dialog/oauth");
+    assert.equal(url.searchParams.get("client_id"), "613955237848177");
+    assert.equal(url.searchParams.get("config_id"), "cfg1");
+    assert.equal(url.searchParams.get("response_type"), "code");
+    assert.equal(url.searchParams.get("state"), "abc");
+    assert.equal(url.searchParams.get("scope"), null);
   });
 });

@@ -4,8 +4,10 @@ import { describe, it } from "node:test";
 
 import {
   describeEvent,
+  describeShape,
   handshakeChallenge,
   parseWebhook,
+  signatureSource,
   verifySignature,
 } from "./webhook.ts";
 
@@ -35,6 +37,23 @@ describe("verifySignature", () => {
     assert.equal(verifySignature(bytes(body), "sha1=abc", SECRET), false);
     assert.equal(verifySignature(bytes(body), "sha256=nothex", SECRET), false);
     assert.equal(verifySignature(bytes(body), signed(body), ""), false);
+  });
+});
+
+describe("signatureSource", () => {
+  const body = JSON.stringify({ object: "instagram", entry: [] });
+  const META = "meta-app-secret";
+
+  it("tells the two login setups apart by their secret", () => {
+    const secrets = { instagram: SECRET, unified: META };
+    assert.equal(signatureSource(bytes(body), signed(body, SECRET), secrets), "instagram");
+    assert.equal(signatureSource(bytes(body), signed(body, META), secrets), "unified");
+    assert.equal(signatureSource(bytes(body), signed(body, "nope"), secrets), null);
+  });
+
+  it("refuses Meta-app signatures while Unified login isn't configured", () => {
+    const secrets = { instagram: SECRET, unified: null };
+    assert.equal(signatureSource(bytes(body), signed(body, META), secrets), null);
   });
 });
 
@@ -152,6 +171,21 @@ describe("parseWebhook: comments", () => {
     });
   });
 
+  it("reads Unified login's comment_id", () => {
+    const [event] = parseWebhook(
+      comment({
+        from: { id: FAN, username: "fan" },
+        media: { id: "m1" },
+        comment_id: "c9",
+        parent_id: "c1",
+        text: "DONTSTOP",
+      }),
+      ACCOUNT,
+    );
+    assert.equal(event.kind === "comment" && event.commentId, "c9");
+    assert.equal(event.kind === "comment" && event.parentId, "c1");
+  });
+
   it("ignores our own comments and other fields", () => {
     const [own] = parseWebhook(
       comment({ from: { id: ACCOUNT, username: "wompbass" }, id: "c2", text: "sent!" }),
@@ -182,5 +216,22 @@ describe("describeEvent", () => {
     const line = describeEvent(event);
     assert.ok(!line.includes("secret"));
     assert.equal(line, `dm mid=mid.9 from=${FAN} chars=15`);
+  });
+});
+
+describe("describeShape", () => {
+  it("keeps the structure and drops every value", () => {
+    const body = comment({
+      from: { id: FAN, username: "fan" },
+      comment_id: "c9",
+      text: "my secret plans",
+    });
+    const shape = describeShape(body);
+    assert.equal(
+      shape,
+      "{entry:[1 {changes:[1 {field=comments,value:{comment_id,from:{id,username},text}}],id,time}],object=instagram}",
+    );
+    assert.ok(!shape.includes("secret"));
+    assert.ok(!shape.includes(FAN));
   });
 });

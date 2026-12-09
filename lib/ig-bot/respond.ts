@@ -2,11 +2,11 @@ import "server-only";
 
 import { sendBotAlert } from "./alert";
 import { KEYWORDS } from "./config";
-import { GraphError, replyToComment, sendTextMessage } from "./graph";
+import { GraphError, graphHostFor, replyToComment, sendTextMessage } from "./graph";
 import { matchKeyword, pickPublicReply, validateRules, type Channel } from "./keywords";
 import { claimSend, finishSend, recordPublicReply, type SendStatus } from "./send-store";
 import type { BotSettings } from "./settings";
-import { readBotToken } from "./token-store";
+import { mintUrlFor, readActiveToken } from "./token-store";
 import { describeEvent, type BotEvent } from "./webhook";
 
 /**
@@ -74,6 +74,7 @@ export async function respondToEvents(
   options: { dryRun: boolean; throttleHours: number },
 ): Promise<void> {
   let token: string | null | undefined; // undefined = not loaded yet
+  const host = graphHostFor(settings.login);
 
   for (const event of events) {
     const line = describeEvent(event);
@@ -99,13 +100,13 @@ export async function respondToEvents(
     try {
       if (!options.dryRun && token === undefined) {
         try {
-          token = (await readBotToken(settings.tokenKey))?.accessToken ?? null;
+          token = (await readActiveToken(settings))?.accessToken ?? null;
         } catch (err) {
           console.error(`[ig-bot] token unreadable: ${(err as Error).message}`);
           token = null;
         }
         if (!token) {
-          await sendBotAlert("a keyword message arrived but there's no usable bot token; nothing sent. Re-run /api/ig-bot/oauth/start.");
+          await sendBotAlert(`a keyword message arrived but there's no usable ${settings.login} bot token; nothing sent. Re-run ${mintUrlFor(settings.login)}.`);
         }
       }
       if (!options.dryRun && !token) {
@@ -141,6 +142,7 @@ export async function respondToEvents(
       // Past this point the row says "sending"; whatever happens, it's never retried.
       try {
         await sendTextMessage({
+          host,
           token: token!,
           graphVersion: settings.graphVersion,
           accountId: settings.accountId,
@@ -168,6 +170,7 @@ export async function respondToEvents(
       }
       try {
         await replyToComment({
+          host,
           token: token!,
           graphVersion: settings.graphVersion,
           commentId: target.commentId,

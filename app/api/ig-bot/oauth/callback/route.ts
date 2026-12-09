@@ -1,16 +1,10 @@
-import { NextResponse } from "next/server";
-
-import { safeEqual } from "@/lib/crypto-utils";
 import { sendBotAlert } from "@/lib/ig-bot/alert";
 import {
   exchangeCode,
   exchangeForLongLived,
   getMe,
 } from "@/lib/ig-bot/graph";
-import {
-  IG_BOT_OAUTH_COOKIE,
-  IG_BOT_OAUTH_COOKIE_PATH,
-} from "@/lib/ig-bot/oauth-cookie";
+import { escapeHtml, oauthPage as page, stateMatches } from "@/lib/ig-bot/oauth-page";
 import { redactSecrets } from "@/lib/ig-bot/policy";
 import { readBotSettings } from "@/lib/ig-bot/settings";
 import { saveBotToken } from "@/lib/ig-bot/token-store";
@@ -22,37 +16,6 @@ import { saveBotToken } from "@/lib/ig-bot/token-store";
  * @wompbass (IG_BOT_ACCOUNT_ID), and stores it encrypted. The token is never
  * rendered, so nothing sensitive ends up on screen or in browser history.
  */
-
-function page(status: number, title: string, body: string): NextResponse {
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="robots" content="noindex" /><title>${title}</title></head>
-<body style="font-family: system-ui; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5;">
-<h1>${title}</h1>${body}
-</body></html>`;
-  const res = new NextResponse(html, {
-    status,
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "referrer-policy": "no-referrer",
-    },
-  });
-  res.cookies.set(IG_BOT_OAUTH_COOKIE, "", {
-    path: IG_BOT_OAUTH_COOKIE_PATH,
-    maxAge: 0,
-  });
-  return res;
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -68,15 +31,7 @@ export async function GET(request: Request) {
   }
 
   const code = params.get("code");
-  const state = params.get("state");
-  const cookieHeader = request.headers.get("cookie") ?? "";
-  const expected = cookieHeader
-    .split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${IG_BOT_OAUTH_COOKIE}=`))
-    ?.slice(IG_BOT_OAUTH_COOKIE.length + 1);
-
-  if (!code || !state || !expected || !safeEqual(state, expected)) {
+  if (!code || !stateMatches(request, params.get("state"))) {
     return page(
       400,
       "Login link expired",

@@ -7,7 +7,7 @@ import { unstable_cache } from "next/cache";
 import { fetchWithRetry } from "@/lib/soundcloud-http";
 import { isDatabaseConfigured } from "@/lib/db";
 import { readBotSettings } from "@/lib/ig-bot/settings";
-import { readBotToken } from "@/lib/ig-bot/token-store";
+import { readActiveToken } from "@/lib/ig-bot/token-store";
 import type { InstagramStats } from "@/lib/instagram-types";
 import { readStatsSnapshot } from "@/lib/instagram-store";
 
@@ -22,11 +22,16 @@ import { readStatsSnapshot } from "@/lib/instagram-store";
  * Instagram needs a user-authorized token, and the account must be a Business
  * or Creator account.
  *
- * Token: the Instagram keyword bot's token for @wompbass, from the "womp" Meta
- * app (`lib/ig-bot/token-store.ts`). It already carries
- * `instagram_business_basic`, which is all these profile fields need, and the
- * bot's daily cron keeps it refreshed and alerts if that fails. This module
- * only reads it. It goes in the `Authorization: Bearer` header, never the URL.
+ * Token: the Instagram keyword bot's active token for @wompbass, from the
+ * "womp" Meta app (`lib/ig-bot/token-store.ts`), and its login setup decides
+ * the host:
+ *   - Instagram Login: graph.instagram.com `/me` (`instagram_business_basic`).
+ *   - Unified login: graph.facebook.com `/{account-id}` (`instagram_basic`).
+ *     `/me` there is the system user, and `user_id`/`account_type` aren't
+ *     fields, so the account ID comes back as `id` and the type is unknown.
+ * The bot's daily cron keeps the token healthy and alerts if that fails. This
+ * module only reads it. It goes in the `Authorization: Bearer` header, never
+ * the URL.
  *
  * Failure behavior: when the live call fails we fall back to the last good
  * snapshot (written daily by the health cron) and mark it `isStale`, so a
@@ -35,21 +40,21 @@ import { readStatsSnapshot } from "@/lib/instagram-store";
  * let the UI render its explicit unavailable state.
  */
 
-const GRAPH_HOST = "https://graph.instagram.com";
-
-const PROFILE_FIELDS = [
-  "user_id",
+const COMMON_FIELDS = [
   "username",
   "name",
-  "account_type",
   "biography",
   "profile_picture_url",
   "followers_count",
   "follows_count",
   "media_count",
-].join(",");
+];
+
+const INSTAGRAM_LOGIN_FIELDS = ["user_id", "account_type", ...COMMON_FIELDS].join(",");
+const UNIFIED_LOGIN_FIELDS = ["id", ...COMMON_FIELDS].join(",");
 
 type RawInstagramProfile = {
+  id?: string | number;
   user_id?: string | number;
   username?: string;
   name?: string;
@@ -92,26 +97,32 @@ function formatFetchedAtLabel(date: Date): string {
 }
 
 /**
- * The bot's token and Graph API version, or `null` when this deployment has no
- * database or bot settings (local dev, usually) or no token has been minted.
- * Never throws.
+ * The bot's active token and the profile URL to read with it, or `null` when
+ * this deployment has no database or bot settings (local dev, usually) or no
+ * token has been minted. Never throws.
  */
 async function readToken(): Promise<{
   token: string;
-  graphVersion: string;
+  url: URL;
 } | null> {
   if (!isDatabaseConfigured()) return null;
   const result = readBotSettings();
   if (!result.ok) return null;
+  const { graphVersion, accountId, login } = result.settings;
   try {
-    const stored = await readBotToken(result.settings.tokenKey);
+    const stored = await readActiveToken(result.settings);
     if (!stored) return null;
-    return {
-      token: stored.accessToken,
-      graphVersion: result.settings.graphVersion,
-    };
+    const url =
+      login === "unified"
+        ? new URL(`https://graph.facebook.com/${graphVersion}/${accountId}`)
+        : new URL(`https://graph.instagram.com/${graphVersion}/me`);
+    url.searchParams.set(
+      "fields",
+      login === "unified" ? UNIFIED_LOGIN_FIELDS : INSTAGRAM_LOGIN_FIELDS,
+    );
+    return { token: stored.accessToken, url };
   } catch (err) {
-    // readBotToken's messages never contain the token.
+    // The token store's messages never contain the token.
     console.warn("[instagram] could not read the bot token:", (err as Error).message);
     return null;
   }
@@ -122,9 +133,7 @@ async function fetchInstagramInner(
 ): Promise<InstagramStats | null> {
   const stored = await readToken();
   if (!stored) return null;
-
-  const url = new URL(`${GRAPH_HOST}/${stored.graphVersion}/me`);
-  url.searchParams.set("fields", PROFILE_FIELDS);
+  const { url } = stored;
 
   let res: Response;
   try {
@@ -156,7 +165,7 @@ async function fetchInstagramInner(
       // ignore parse errors
     }
     console.warn(
-      `[instagram] /me failed: HTTP ${res.status}${detail ? ` — ${detail}` : ""}`,
+      `[instagram] profile fetch failed: HTTP ${res.status}${detail ? ` — ${detail}` : ""}`,
     );
     return null;
   }
@@ -165,23 +174,21 @@ async function fetchInstagramInner(
   try {
     data = (await res.json()) as RawInstagramProfile;
   } catch (err) {
-    console.warn("[instagram] /me JSON parse failed:", (err as Error).message);
+    console.warn("[instagram] profile JSON parse failed:", (err as Error).message);
     return null;
   }
 
   const username = asString(data.username);
   if (!username) {
     // No username means we can't even build a profile URL — bail out cleanly.
-    console.warn("[instagram] /me returned no username");
+    console.warn("[instagram] profile returned no username");
     return null;
   }
 
   const now = new Date();
+  const rawId = data.user_id ?? data.id;
   return {
-    userId:
-      typeof data.user_id === "number"
-        ? String(data.user_id)
-        : (asString(data.user_id) ?? ""),
+    userId: typeof rawId === "number" ? String(rawId) : (asString(rawId) ?? ""),
     username,
     name: asString(data.name),
     accountType: asString(data.account_type),

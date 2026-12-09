@@ -9,9 +9,11 @@ import {
   throttleHours,
 } from "@/lib/ig-bot/settings";
 import {
+  describeEvent,
+  describeShape,
   handshakeChallenge,
   parseWebhook,
-  verifySignature,
+  signatureSource,
 } from "@/lib/ig-bot/webhook";
 
 /**
@@ -19,6 +21,13 @@ import {
  *
  * Verifies the signature, acknowledges Meta right away, then replies to
  * keyword DMs and comments after the response (lib/ig-bot/respond.ts).
+ *
+ * Both Meta login setups post here while the bot moves between them. The
+ * signature says which one sent an event: Instagram Login signs with the
+ * Instagram app secret, Unified login with the Meta app secret. Only events
+ * from the setup IG_BOT_LOGIN selects are acted on. The other setup's are
+ * logged (IDs and payload structure, never text) and dropped, so a fan is
+ * never answered twice while both subscriptions are live.
  * Every event gets one log line with IDs and the text length, never the text.
  * IG_BOT_DRY_RUN=true logs what would be sent instead of sending.
  *
@@ -58,7 +67,11 @@ export async function POST(request: Request) {
 
   // Verify before anything else, over the exact bytes Meta sent.
   const raw = new Uint8Array(await request.arrayBuffer());
-  if (!verifySignature(raw, request.headers.get("x-hub-signature-256"), appSecret)) {
+  const source = signatureSource(raw, request.headers.get("x-hub-signature-256"), {
+    instagram: appSecret,
+    unified: settings.unified?.metaAppSecret ?? null,
+  });
+  if (!source) {
     console.warn("[ig-bot] webhook rejected: bad or missing signature");
     return new NextResponse("Forbidden", { status: 403 });
   }
@@ -78,6 +91,16 @@ export async function POST(request: Request) {
   }
 
   const events = parseWebhook(body, accountId);
+
+  if (source !== settings.login) {
+    // The standby setup: log what it delivered, act on nothing.
+    console.log(`[ig-bot] ${source} webhook (standby, not acted on) shape=${describeShape(body)}`);
+    for (const event of events) {
+      console.log(`[ig-bot] ${source} standby ${describeEvent(event)}`);
+    }
+    return new NextResponse("EVENT_RECEIVED", { status: 200 });
+  }
+
   const options = { dryRun: botDryRun(), throttleHours: throttleHours() };
   // Meta wants a fast 200 and redelivers slow ones; the sends happen after
   // the response. Redeliveries are caught by the event_key dedupe anyway.
