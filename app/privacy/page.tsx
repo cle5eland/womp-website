@@ -148,9 +148,9 @@ export default function PrivacyPage() {
               text, and are deleted within a day.
             </p>
             <p>
-              The same app also lets womp see total performance numbers (views,
-              reach, likes) for @wompbass&apos;s own posts. Those are totals and
-              contain nothing about individual people.
+              The same app also reads @wompbass&apos;s own profile counts
+              (followers, following, number of posts) for this site&apos;s press
+              kit. Those are totals and contain nothing about individual people.
             </p>
           </Section>
 
