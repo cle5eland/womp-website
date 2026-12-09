@@ -161,7 +161,7 @@ Sends a preset DM when someone DMs or comments a keyword on @wompbass, like Many
 It's kept apart from the rest of the site:
 
 - Code lives only in `lib/ig-bot/*` and `app/api/ig-bot/*`. The one exception: the Instagram stats panel (`lib/instagram-stats.ts`) reads the bot's token, read-only.
-- It uses the **womp** Meta app (Instagram app ID `990108593430393`). Its env vars are all `IG_BOT_*` (see `.env.example`).
+- It uses the **womp** Meta app (Meta app ID `613955237848177`, Instagram app ID `990108593430393`). Its env vars are all `IG_BOT_*` (see `.env.example`).
 - Its database tables are all `ig_bot_*` and its migrations only add tables. Migrations run during `npm run build`, so a broken one would block every deploy.
 
 ### Token
@@ -185,7 +185,7 @@ If refresh ever fails for good (password change, revoked access), repeat step 3.
 `/api/ig-bot/webhook` receives Meta's `messages` and `comments` events.
 
 - **GET** is Meta's subscription handshake, checked against `IG_BOT_VERIFY_TOKEN`.
-- **POST** rejects anything whose `X-Hub-Signature-256` doesn't match an HMAC of the raw body with `IG_BOT_APP_SECRET` (403).
+- **POST** rejects anything whose `X-Hub-Signature-256` doesn't match an HMAC of the raw body with `IG_BOT_APP_SECRET` (Instagram Login) or `IG_BOT_META_APP_SECRET` (Unified login) (403). Events from the setup `IG_BOT_LOGIN` doesn't select are logged (IDs and payload structure, never text) and not acted on.
 - With `IG_BOT_ENABLED` off, it acknowledges events and does nothing.
 - Otherwise it answers 200 right away and handles the events after the response. Each event gets one log line (`[ig-bot] dm mid=… from=… chars=… keyword=… action=…`). Message text is never logged.
 
@@ -206,6 +206,17 @@ Setup, in the Meta dashboard → womp → Use cases → Instagram API → API se
 1. Callback URL `https://www.djwomp.com/api/ig-bot/webhook`, verify token = `IG_BOT_VERIFY_TOKEN`, then **Verify and save**.
 2. Subscribe the `messages` and `comments` fields.
 3. Check @wompbass's **Webhook Subscription** toggle under "2. Generate access tokens" is On.
+
+### Switching to Unified login
+
+Meta calls Instagram Login "legacy" and recommends Unified login (Facebook Login for Business on `graph.facebook.com`, permissions `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`). Approval for one setup's permissions doesn't carry over to the other's, so the bot moves before App Review. Both setups run side by side during the switch, and `IG_BOT_LOGIN` picks the one that replies:
+
+1. Meta dashboard → womp → Use cases → Instagram API → **API setup with Unified login**: create the Facebook Login for Business configuration (system-user token, **never expires**, `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`), with redirect URI `https://www.djwomp.com/api/ig-bot/oauth/unified/callback`. Configure webhooks there with the same callback URL and verify token, fields `messages` and `comments`.
+2. Vercel env (Production): `IG_BOT_META_APP_ID`, `IG_BOT_LOGIN_CONFIG_ID`, and `IG_BOT_META_APP_SECRET` (pasted by Quin, Sensitive). Leave `IG_BOT_LOGIN` unset. Redeploy.
+3. Sign in at `/admin/login`, open `/api/ig-bot/oauth/unified/start`, pick the Womp portfolio and @wompbass. The callback checks the account, subscribes it to `messages` and `comments`, and stores the token in `ig_bot_unified_token`.
+4. **Standby check:** DM and comment the keyword from a tester account. The logs show `[ig-bot] unified webhook (standby, not acted on) shape=…` next to the normal Instagram Login line. Confirm the shape matches what `lib/ig-bot/webhook.ts` parses.
+5. Set `IG_BOT_LOGIN=unified` and redeploy. Test again from a tester account; replies now go out through `graph.facebook.com`, and Instagram Login events become the logged standby. The stats panel switches too.
+6. Roll back by unsetting `IG_BOT_LOGIN`. Both tokens stay stored, and the daily cron keeps the Instagram Login token refreshed and checks that the Unified one still reads @wompbass.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 

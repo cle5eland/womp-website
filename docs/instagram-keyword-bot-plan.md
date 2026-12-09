@@ -42,7 +42,9 @@ What it depends on:
 - **Business verification.** Unified login lists it as "required for production access". The app dashboard's Verification page says the same for Advanced Access in general. **Liminal Bass Events is Unverified**, so verification is on the critical path for public fans either way.
 - Unsupported at launch: Handover Protocol, login through the Instagram app, the API integration helper. The bot uses none of these.
 
-**Recommended order:** pick the owning portfolio → business verification → switch to Unified login (logging only first, then sends) → one App Review. If verification turns out to be quick and the switch isn't wanted yet, App Review on Instagram login still works; a later switch then means a second review.
+**Recommended order:** pick the owning portfolio → business verification → switch to Unified login (logging only first, then sends) → one App Review.
+
+**Update, 2026-12-09:** the portfolio is "Womp" and it's **Verified**. The switch is built behind `IG_BOT_LOGIN` (README → "Switching to Unified login"): Unified login has its own OAuth routes, token table and webhook secret, and the setup that isn't selected is logged, never acted on. Docs re-read the same day leave two things to confirm with a tester account before flipping: the Unified `messages` payload shape (only the Instagram Login example is published), and that `POST /{ig-user-id}/messages` (DMs and `recipient.comment_id` private replies) works with a system-user token and no Page. The private-replies page documents only the Page-token form. The comments payload is documented and uses `value.comment_id`, which the parser now reads. If verification turns out to be quick and the switch isn't wanted yet, App Review on Instagram login still works; a later switch then means a second review.
 
 **Permissions**
 - `instagram_business_basic`, `_manage_comments`, `_manage_insights` and `_manage_messages` are all added. All show **"Ready for testing"**, which means **Standard Access only**. None have Advanced Access.

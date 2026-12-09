@@ -1,19 +1,25 @@
 import "server-only";
 
 import { sendBotAlert } from "./alert";
-import { getMe, refreshLongLived } from "./graph";
+import { getInstagramAccount, getMe, refreshLongLived } from "./graph";
 import {
   daysUntil,
   EXPIRY_WARNING_DAYS,
   redactSecrets,
   shouldRefresh,
 } from "./policy";
-import { botEnabled, readBotSettings } from "./settings";
-import { readBotToken, saveBotToken } from "./token-store";
+import { botEnabled, readBotSettings, type BotSettings } from "./settings";
+import { mintUrlFor, readBotToken, saveBotToken } from "./token-store";
 
 export type MaintenanceResult = {
   ok: boolean;
-  action: "not-configured" | "no-token" | "fresh" | "refreshed" | "failed";
+  action:
+    | "not-configured"
+    | "no-token"
+    | "fresh"
+    | "refreshed"
+    | "healthy"
+    | "failed";
   daysLeft?: number | null;
   detail?: string;
 };
@@ -49,8 +55,10 @@ export async function maintainBotToken(
 
   if (!current) {
     const detail = "no token stored yet; mint one at /api/ig-bot/oauth/start";
-    if (enabled) await sendBotAlert(detail);
-    return { ok: !enabled, action: "no-token", detail };
+    // Once the bot runs on Unified login this token is only a fallback.
+    const needed = enabled && settings.login === "instagram";
+    if (needed) await sendBotAlert(detail);
+    return { ok: !needed, action: "no-token", detail };
   }
 
   if (!shouldRefresh(current.refreshedAt, now)) {
@@ -106,4 +114,73 @@ export async function maintainBotToken(
     );
     return { ok: false, action: "failed", daysLeft, detail };
   }
+}
+
+/**
+ * Checks the Unified login token, run daily next to maintainBotToken.
+ *
+ * The token is a Business Integration System User token. With the login
+ * configuration set to "never expire" there is nothing to refresh, so this
+ * proves it still reads @wompbass and alerts if not: Meta revokes it when the
+ * app is removed from the portfolio or @wompbass moves to another one, and
+ * the fix is to mint again. Quiet while Unified login isn't configured.
+ */
+export async function checkUnifiedToken(
+  now: Date = new Date(),
+): Promise<MaintenanceResult> {
+  const result = readBotSettings();
+  if (!result.ok) {
+    return { ok: true, action: "not-configured", detail: "bot settings incomplete" };
+  }
+  const settings: BotSettings = result.settings;
+  const active = settings.login === "unified";
+  const mintUrl = mintUrlFor("unified");
+  if (!settings.unified) {
+    return { ok: true, action: "not-configured", detail: "Unified login not configured" };
+  }
+
+  let current: Awaited<ReturnType<typeof readBotToken>>;
+  try {
+    current = await readBotToken(settings.tokenKey, "unified");
+  } catch (err) {
+    const detail = (err as Error).message;
+    await sendBotAlert(`unified token check failed: ${detail}`);
+    return { ok: false, action: "failed", detail };
+  }
+  if (!current) {
+    const detail = `no unified token stored yet; mint one at ${mintUrl}`;
+    const needed = active && botEnabled();
+    if (needed) await sendBotAlert(detail);
+    return { ok: !needed, action: "no-token", detail };
+  }
+
+  const daysLeft = daysUntil(current.expiresAt, now);
+  try {
+    const account = await getInstagramAccount({
+      token: current.accessToken,
+      graphVersion: settings.graphVersion,
+      accountId: settings.accountId,
+    });
+    if (account.id !== settings.accountId) {
+      throw new Error(`token reads account ${account.id}, expected ${settings.accountId}`);
+    }
+  } catch (err) {
+    const detail = redactSecrets((err as Error).message, [
+      current.accessToken,
+      settings.unified.metaAppSecret,
+    ]);
+    console.warn(`[ig-bot] unified token check failed: ${detail}`);
+    await sendBotAlert(
+      `unified token check failed${active ? "" : " (standby token, the bot isn't using it yet)"}: ${detail}. Re-run ${mintUrl}.`,
+    );
+    return { ok: false, action: "failed", daysLeft, detail };
+  }
+
+  if (daysLeft !== null && daysLeft <= EXPIRY_WARNING_DAYS) {
+    // Only possible if the login configuration was set to expire.
+    await sendBotAlert(
+      `unified token expires in ${daysLeft} days. Re-run ${mintUrl}, or set the login configuration's token to never expire and mint again.`,
+    );
+  }
+  return { ok: true, action: "healthy", daysLeft };
 }

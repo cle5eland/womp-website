@@ -69,3 +69,26 @@ export function buildAuthorizeUrl(input: {
   url.searchParams.set("state", input.state);
   return url.toString();
 }
+
+/** Webhook fields the bot subscribes @wompbass to under Unified login. */
+export const IG_BOT_WEBHOOK_FIELDS = ["messages", "comments"] as const;
+
+/**
+ * Unified login's authorization dialog (Facebook Login for Business). The
+ * permissions come from the login configuration (`config_id`), which replaces
+ * `scope`; the redirect URI must match the one saved with that configuration.
+ */
+export function buildUnifiedAuthorizeUrl(input: {
+  metaAppId: string;
+  configId: string;
+  redirectUri: string;
+  state: string;
+}): string {
+  const url = new URL("https://www.facebook.com/dialog/oauth");
+  url.searchParams.set("client_id", input.metaAppId);
+  url.searchParams.set("config_id", input.configId);
+  url.searchParams.set("redirect_uri", input.redirectUri);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("state", input.state);
+  return url.toString();
+}

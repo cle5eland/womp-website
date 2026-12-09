@@ -3,7 +3,9 @@ import "server-only";
 import { redactSecrets } from "./policy";
 
 /**
- * Minimal client for the Instagram API with Instagram Login, for the bot.
+ * Minimal Graph API client for the bot, for both Meta login setups:
+ * Instagram Login (graph.instagram.com) and Unified login
+ * (graph.facebook.com). Sends take the host of the active setup.
  *
  * Rules every call here follows:
  *   - Tokens go in the `Authorization: Bearer` header wherever Meta accepts
@@ -14,7 +16,13 @@ import { redactSecrets } from "./policy";
  */
 
 const GRAPH_HOST = "https://graph.instagram.com";
+const FACEBOOK_GRAPH_HOST = "https://graph.facebook.com";
 const TIMEOUT_MS = 10_000;
+
+/** API host for each login setup. */
+export function graphHostFor(login: "instagram" | "unified"): string {
+  return login === "unified" ? FACEBOOK_GRAPH_HOST : GRAPH_HOST;
+}
 
 export class GraphError extends Error {
   constructor(
@@ -219,6 +227,8 @@ export async function refreshLongLived(token: string): Promise<{
  * Returns Meta's message ID.
  */
 export async function sendTextMessage(input: {
+  /** graphHostFor(login): the same path works on both setups. */
+  host: string;
   token: string;
   graphVersion: string;
   accountId: string;
@@ -227,7 +237,7 @@ export async function sendTextMessage(input: {
 }): Promise<{ messageId: string | null }> {
   const label = "send message";
   const secrets = [input.token];
-  const url = new URL(`${GRAPH_HOST}/${input.graphVersion}/${input.accountId}/messages`);
+  const url = new URL(`${input.host}/${input.graphVersion}/${input.accountId}/messages`);
 
   const res = await send(
     url,
@@ -252,6 +262,7 @@ export async function sendTextMessage(input: {
 
 /** Posts a public reply under a comment on one of the account's posts. */
 export async function replyToComment(input: {
+  host: string;
   token: string;
   graphVersion: string;
   commentId: string;
@@ -260,7 +271,7 @@ export async function replyToComment(input: {
   const label = "comment reply";
   const secrets = [input.token];
   const url = new URL(
-    `${GRAPH_HOST}/${input.graphVersion}/${encodeURIComponent(input.commentId)}/replies`,
+    `${input.host}/${input.graphVersion}/${encodeURIComponent(input.commentId)}/replies`,
   );
 
   const res = await send(
@@ -308,6 +319,143 @@ export async function getMe(
   }
   return {
     userId: String(body.user_id),
+    username: typeof body.username === "string" ? body.username : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Unified login (graph.facebook.com)
+// ---------------------------------------------------------------------------
+
+/**
+ * Unified login: authorization code → Business Integration System User token.
+ * Uses the Meta app ID and secret. Documented as a GET with query parameters;
+ * this URL carries the secret and the code and is never logged.
+ */
+export async function exchangeUnifiedCode(input: {
+  graphVersion: string;
+  metaAppId: string;
+  metaAppSecret: string;
+  redirectUri: string;
+  code: string;
+}): Promise<{ accessToken: string; expiresInSeconds: number | null }> {
+  const label = "unified code exchange";
+  const secrets = [input.metaAppSecret, input.code];
+  const url = new URL(`${FACEBOOK_GRAPH_HOST}/${input.graphVersion}/oauth/access_token`);
+  url.searchParams.set("client_id", input.metaAppId);
+  url.searchParams.set("client_secret", input.metaAppSecret);
+  url.searchParams.set("redirect_uri", input.redirectUri);
+  url.searchParams.set("code", input.code);
+
+  const res = await send(url, { method: "GET" }, label, secrets);
+  if (!res.ok) throw await toGraphError(res, label, secrets);
+  const parsed = parseToken(await readJson<TokenResponse>(res, label), label, res.status);
+  // Meta omits expires_in (or sends 0) for tokens that never expire.
+  return {
+    accessToken: parsed.accessToken,
+    expiresInSeconds:
+      parsed.expiresInSeconds && parsed.expiresInSeconds > 0
+        ? parsed.expiresInSeconds
+        : null,
+  };
+}
+
+/** The Instagram accounts a Unified login token was granted. */
+export async function getAssignedInstagramAccounts(
+  token: string,
+  graphVersion: string,
+): Promise<Array<{ id: string; username: string | null }>> {
+  const label = "assigned_instagram_accounts";
+  const secrets = [token];
+  const url = new URL(
+    `${FACEBOOK_GRAPH_HOST}/${graphVersion}/me/assigned_instagram_accounts`,
+  );
+  url.searchParams.set("fields", "id,username");
+
+  const res = await send(
+    url,
+    { method: "GET", headers: { authorization: `Bearer ${token}` } },
+    label,
+    secrets,
+  );
+  if (!res.ok) throw await toGraphError(res, label, secrets);
+  const body = await readJson<{ data?: Array<{ id?: unknown; username?: unknown }> }>(
+    res,
+    label,
+  );
+  return (Array.isArray(body.data) ? body.data : []).flatMap((row) => {
+    const id =
+      typeof row.id === "string" || typeof row.id === "number" ? String(row.id) : null;
+    if (!id) return [];
+    return [{ id, username: typeof row.username === "string" ? row.username : null }];
+  });
+}
+
+/**
+ * Subscribes the account to this app's webhooks under Unified login. Instagram
+ * Login subscriptions don't carry over, so this runs after every Unified mint.
+ */
+export async function subscribeAccountWebhooks(input: {
+  token: string;
+  graphVersion: string;
+  accountId: string;
+  fields: readonly string[];
+}): Promise<void> {
+  const label = "subscribed_apps";
+  const secrets = [input.token];
+  const url = new URL(
+    `${FACEBOOK_GRAPH_HOST}/${input.graphVersion}/${encodeURIComponent(input.accountId)}/subscribed_apps`,
+  );
+  const res = await send(
+    url,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${input.token}`,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ subscribed_fields: input.fields.join(",") }).toString(),
+    },
+    label,
+    secrets,
+  );
+  if (!res.ok) throw await toGraphError(res, label, secrets);
+  const body = await readJson<{ success?: boolean }>(res, label);
+  if (body.success !== true) {
+    throw new GraphError(`${label}: Meta did not confirm the subscription`, res.status, null);
+  }
+}
+
+/**
+ * Reads an Instagram account by ID on graph.facebook.com. Under Unified login
+ * `/me` is the system user, not the account, so the ID is always explicit.
+ * Used as the token health check.
+ */
+export async function getInstagramAccount(input: {
+  token: string;
+  graphVersion: string;
+  accountId: string;
+}): Promise<{ id: string; username: string | null }> {
+  const label = "account lookup";
+  const secrets = [input.token];
+  const url = new URL(
+    `${FACEBOOK_GRAPH_HOST}/${input.graphVersion}/${encodeURIComponent(input.accountId)}`,
+  );
+  url.searchParams.set("fields", "id,username");
+
+  const res = await send(
+    url,
+    { method: "GET", headers: { authorization: `Bearer ${input.token}` } },
+    label,
+    secrets,
+  );
+  if (!res.ok) throw await toGraphError(res, label, secrets);
+  const body = await readJson<{ id?: unknown; username?: unknown }>(res, label);
+  if (typeof body.id !== "string" && typeof body.id !== "number") {
+    throw new GraphError(`${label}: no id in response`, res.status, null);
+  }
+  return {
+    id: String(body.id),
     username: typeof body.username === "string" ? body.username : null,
   };
 }

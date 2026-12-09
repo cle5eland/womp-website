@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { authorizeCronRequest } from "@/lib/cron-auth";
 import { isDatabaseConfigured } from "@/lib/db";
 import { pruneSends } from "@/lib/ig-bot/send-store";
-import { maintainBotToken } from "@/lib/ig-bot/token-maintenance";
+import { checkUnifiedToken, maintainBotToken } from "@/lib/ig-bot/token-maintenance";
 
 /** How long rows in ig_bot_sends (who got which keyword reply) are kept. */
 const KEEP_SENDS_DAYS = 8;
@@ -11,8 +11,8 @@ const KEEP_SENDS_DAYS = 8;
 /**
  * Daily cron for the Instagram keyword bot (see `vercel.json`).
  *
- * Keeps the bot's token alive and deletes keyword-reply records older than
- * 8 days. The release-day send job will be added here later.
+ * Keeps the bot's Instagram Login token alive, checks the Unified login token,
+ * and deletes keyword-reply records older than 8 days. The release-day send job will be added here later.
  *
  * Returns 500 on failure so it also shows up in Vercel's cron failure
  * metrics, alongside the Discord alert.
@@ -26,6 +26,10 @@ export async function GET(request: Request) {
   const token = await maintainBotToken();
   console.log(
     `[ig-bot] daily cron: token ${token.action}${token.detail ? ` (${token.detail})` : ""}`,
+  );
+  const unifiedToken = await checkUnifiedToken();
+  console.log(
+    `[ig-bot] daily cron: unified token ${unifiedToken.action}${unifiedToken.detail ? ` (${unifiedToken.detail})` : ""}`,
   );
 
   let pruned: number | null = null;
@@ -41,7 +45,7 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json(
-    { token, pruned },
-    { status: token.ok && pruneOk ? 200 : 500 },
+    { token, unifiedToken, pruned },
+    { status: token.ok && unifiedToken.ok && pruneOk ? 200 : 500 },
   );
 }
