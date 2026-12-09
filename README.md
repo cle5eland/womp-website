@@ -126,62 +126,22 @@ Agents: use the project skill `.cursor/skills/optimize-public-assets` for the fu
 
 ### Instagram Graph API
 
-The Instagram stats panel pulls follower / following / post counts via the official Instagram Graph API (Instagram Login flow). To enable it:
+The Instagram stats panel pulls follower / following / post counts for @wompbass from the official Instagram Graph API (`GET graph.instagram.com/<version>/me`, token in the `Authorization` header).
 
-1. Make sure the `@wompbass` Instagram account is set to **Business** or **Creator** (personal accounts can't read stats).
-2. Register a Meta app at [developers.facebook.com/apps](https://developers.facebook.com/apps) (Business type) and add the **Instagram** product with **Instagram Login** / business login configured ([Business Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login)).
-3. In the app dashboard, add an **OAuth redirect URI** that points at this project’s callback, exactly matching the env var below (trailing slashes matter).
-
-Then obtain a **long-lived user access token** (one of):
-
-**A. Built-in setup route (recommended for first-time setup)**  
-While developing locally (or on a HTTPS preview you control), set:
-
-| Variable | Required for setup | Description |
-| --- | --- | --- |
-| `INSTAGRAM_APP_ID` | Yes | **Instagram App ID** from App Dashboard → Instagram → business login settings. |
-| `INSTAGRAM_APP_SECRET` | Yes | **Instagram App Secret** (same screen). Server-only. |
-| `INSTAGRAM_OAUTH_REDIRECT_URI` | Yes | e.g. `http://localhost:3000/api/instagram/callback` — must match the dashboard list exactly. |
-| `INSTAGRAM_ENABLE_OAUTH_SETUP` | Yes | Set to `true` only during setup; set back to unset/false afterward. |
-
-Run `npm run dev`, visit `/api/instagram/oauth`, complete the Instagram login, then copy the shown token into `INSTAGRAM_ACCESS_TOKEN`. Turn off `INSTAGRAM_ENABLE_OAUTH_SETUP` when done so the OAuth endpoints return 404.
-
-**B. Manual exchange**  
-Follow Meta’s code → short-lived → long-lived steps in the same Business Login doc, then set `INSTAGRAM_ACCESS_TOKEN`.
-
-**Production runtime**
-
-| Variable | Required | Description |
-| --- | --- | --- |
-| `INSTAGRAM_ACCESS_TOKEN` | Yes (for live panel) | Long-lived access token. Server-only. Bootstrap value only — see auto-refresh below for how it stays valid afterward. |
-
-You do **not** need to publish the app to Live for a single owned account while you are a developer/admin on the app; you still complete OAuth once to grant scopes.
-
-#### Token auto-refresh + health monitoring
-
-Tokens expire after ~60 days, and an **expired token cannot be refreshed** — there's no grace period, so recovery means re-running the OAuth flow by hand. Two crons (`vercel.json`) keep that from happening unattended:
-
-**Weekly refresh** → `/api/cron/instagram-refresh`
-
-1. Reads the current token (Edge Config, falling back to `INSTAGRAM_ACCESS_TOKEN`).
-2. Calls `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=…` to mint a new ~60-day token.
-3. Verifies the new token works against `/me` *before* trusting it.
-4. Persists it via `lib/instagram-store.ts`, so `lib/instagram-stats.ts` picks it up with no redeploy — a plain env var can't be updated at runtime.
+**Token.** It uses the Instagram keyword bot's token (see [Instagram keyword bot → Token](#token) below), which already has `instagram_business_basic`. There's no separate Instagram app, token or refresh job for the stats: the bot's daily cron keeps that one token alive. Without `DATABASE_URL` and the `IG_BOT_*` settings (local dev, usually), the panel renders `—` instead of breaking.
 
 **Daily health check** → `/api/cron/instagram-health`
 
-1. Exercises the live API (a token can die between refreshes — a password change or revoked grant kills it immediately).
-2. Stores the result as a last-known-good snapshot.
-3. Alerts if the refresh cron hasn't succeeded in over 10 days, i.e. it has stopped running.
-4. Pings `HEALTHCHECK_PING_URL` only on a fully clean run.
+1. Exercises the live API (a token can die without warning; a password change or revoked grant kills it immediately).
+2. Stores the result as a last-known-good snapshot in Global Config (formerly Edge Config).
+3. Alerts Discord and returns a 5xx on failure, so it shows up in Vercel's cron failure metrics too.
+4. Pings `HEALTHCHECK_PING_URL` only on a fully clean run. Crons only run against the production deployment, so a rollback or a dropped `vercel.json` would silently disable all monitoring; the external dead-man's-switch catches that.
 
-This route rotates nothing, so it's also the safe way to ask "is the token alive right now?" by hand.
-
-Failures from either cron post to Discord *and* return a 5xx, so they show up in Vercel's cron failure metrics too. Because crons only run against the production deployment, a rollback or a dropped `vercel.json` would silently disable all of the above — that's what the external `HEALTHCHECK_PING_URL` dead-man's-switch is for.
+It rotates nothing, so it's also the safe way to ask "do the stats work right now?" by hand: `vercel crons run /api/cron/instagram-health`.
 
 **Graceful degradation.** When the live call fails, the panel serves the stored snapshot labeled "As of <date>" instead of an empty state, so a token problem is invisible to visitors. Only once the snapshot passes 30 days old does it revert to `—` and "Data unavailable".
 
-One-time setup:
+One-time setup for the snapshot:
 
 1. Create a Global Config store in the Vercel dashboard and connect it to this project (Storage tab -> Connect Store). This auto-adds a connection string env var (`GLOBAL_CONFIG` or `EDGE_CONFIG` depending on when you connect it — the SDK checks both).
 2. Create a **project-scoped** Vercel API token so a leak can't reach anything else, and set it as `VERCEL_API_TOKEN`:
@@ -191,10 +151,6 @@ One-time setup:
    ```
 
 3. Set the remaining production env vars: `EDGE_CONFIG_ID`, `CRON_SECRET` (required — the cron routes refuse to run without it rather than being publicly callable), `DISCORD_ALERT_WEBHOOK_URL`, and optionally `HEALTHCHECK_PING_URL`. See `.env.example` for descriptions.
-4. Complete the manual OAuth flow above once to seed `INSTAGRAM_ACCESS_TOKEN` — the crons take over from there.
-5. Verify before trusting the schedule: `vercel crons run /api/cron/instagram-health` (safe, read-only), then `vercel crons run /api/cron/instagram-refresh` for a real rotation. `vercel crons ls` shows what's registered.
-
-If refresh starts failing (revoked grant, or a token that lapsed before this was set up), fall back to the manual OAuth flow above.
 
 **Secrets:** never commit app secrets or access tokens. If a secret is pasted into chat or committed, rotate it in the Meta dashboard immediately.
 
@@ -204,20 +160,20 @@ Sends a preset DM when someone DMs or comments a keyword on @wompbass, like Many
 
 It's kept apart from the rest of the site:
 
-- Code lives only in `lib/ig-bot/*` and `app/api/ig-bot/*`. No page imports it.
-- It uses the **Music Ad Creator** Meta app (Instagram app ID `990108593430393`), not the app behind `INSTAGRAM_*`. Its env vars are all `IG_BOT_*` (see `.env.example`).
+- Code lives only in `lib/ig-bot/*` and `app/api/ig-bot/*`. The one exception: the Instagram stats panel (`lib/instagram-stats.ts`) reads the bot's token, read-only.
+- It uses the **womp** Meta app (Instagram app ID `990108593430393`). Its env vars are all `IG_BOT_*` (see `.env.example`).
 - Its database tables are all `ig_bot_*` and its migrations only add tables. Migrations run during `npm run build`, so a broken one would block every deploy.
 
 ### Token
 
-The bot has its own long-lived token for @wompbass with `instagram_business_basic`, `_manage_messages` and `_manage_comments`. **The website owns this token and is the only thing that refreshes it.** `~/code/reel_insights` has a separate token from its own login and refreshes that one itself; neither touches the other's.
+The bot has its own long-lived token for @wompbass with `instagram_business_basic`, `_manage_messages` and `_manage_comments`. **The website owns this token and is the only thing that refreshes it.** The Instagram stats panel reads it too. `~/code/reel_insights` has a separate token from its own login and refreshes that one itself; neither touches the other's.
 
 - Stored encrypted in the one-row `ig_bot_token` table, with a key derived from `GATE_SESSION_SECRET` (or `IG_BOT_TOKEN_KEY` if set). Rotating that secret means re-running step 3 below. It's never shown in a browser or logged.
 - `/api/ig-bot/cron/daily` (`vercel.json`) refreshes it once it's a day old, verifies it still belongs to `IG_BOT_ACCOUNT_ID`, and alerts Discord (`[ig-bot]`) on any failure or if expiry gets within 14 days. Until `IG_BOT_ENABLED=true`, a missing token doesn't alert.
 
 ### One-time setup
 
-1. Meta dashboard → Music Ad Creator → Use cases → Instagram API → **API setup with Instagram login → Set up Instagram business login → Business login settings**: add `https://www.djwomp.com/api/ig-bot/oauth/callback` to the OAuth redirect URIs.
+1. Meta dashboard → womp → Use cases → Instagram API → **API setup with Instagram login → Set up Instagram business login → Business login settings**: add `https://www.djwomp.com/api/ig-bot/oauth/callback` to the OAuth redirect URIs.
 2. Vercel env (Production): `IG_BOT_APP_ID` and `IG_BOT_ACCOUNT_ID` (values in `.env.example`), and `IG_BOT_APP_SECRET` (paste it from the same Meta screen, marked Sensitive). Redeploy.
 3. Sign in at `/admin/login`, then open `/api/ig-bot/oauth/start` and approve as @wompbass. The page confirms the account and how long the token lasts.
 4. Check it: `vercel crons run /api/ig-bot/cron/daily` should return `"action":"fresh"`.
@@ -245,7 +201,7 @@ Keywords and every word the bot sends live in [`lib/ig-bot/config.ts`](lib/ig-bo
 - `IG_BOT_DRY_RUN=true` logs what would be sent without sending. `IG_BOT_ENABLED` off stops everything.
 - Failures alert Discord (`[ig-bot] …`). `ig_bot_sends` keeps sender IDs and outcomes, never text, and the daily cron deletes rows older than 8 days.
 
-Setup, in the Meta dashboard → Music Ad Creator → Use cases → Instagram API → API setup with Instagram login → **3. Configure webhooks**:
+Setup, in the Meta dashboard → womp → Use cases → Instagram API → API setup with Instagram login → **3. Configure webhooks**:
 
 1. Callback URL `https://www.djwomp.com/api/ig-bot/webhook`, verify token = `IG_BOT_VERIFY_TOKEN`, then **Verify and save**.
 2. Subscribe the `messages` and `comments` fields.

@@ -5,8 +5,11 @@ import { unstable_cache } from "next/cache";
 // Reuse the generic retry helper that lives in the SoundCloud namespace —
 // it isn't actually SoundCloud-specific, just where it first landed.
 import { fetchWithRetry } from "@/lib/soundcloud-http";
+import { isDatabaseConfigured } from "@/lib/db";
+import { readBotSettings } from "@/lib/ig-bot/settings";
+import { readBotToken } from "@/lib/ig-bot/token-store";
 import type { InstagramStats } from "@/lib/instagram-types";
-import { readAccessToken, readStatsSnapshot } from "@/lib/instagram-store";
+import { readStatsSnapshot } from "@/lib/instagram-store";
 
 /**
  * Instagram Graph API (Instagram Login flow).
@@ -15,20 +18,15 @@ import { readAccessToken, readStatsSnapshot } from "@/lib/instagram-store";
  *   - https://developers.facebook.com/docs/instagram-platform/instagram-graph-api
  *   - https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login
  *
- * Unlike Spotify and SoundCloud — both of which support OAuth2 client_credentials
- * for app-level access to public data — Instagram requires a user-authorized
- * long-lived access token (60-day expiry, refreshable). The account must be
- * a Business or Creator account; personal accounts cannot read stats.
+ * Unlike Spotify and SoundCloud, which allow app-level access to public data,
+ * Instagram needs a user-authorized token, and the account must be a Business
+ * or Creator account.
  *
- * We call `GET https://graph.instagram.com/v21.0/me` with `?access_token=<token>`.
- * The endpoint resolves "me" from the token itself, so we don't need to
- * store the user id separately.
- *
- * Token source + rotation: a weekly cron (`app/api/cron/instagram-refresh/route.ts`)
- * refreshes the long-lived token and stores it via `lib/instagram-store.ts`,
- * with the `INSTAGRAM_ACCESS_TOKEN` env var as the bootstrap value and the
- * only source in local dev. See README for manual rotation if the cron alerts
- * that it's failing.
+ * Token: the Instagram keyword bot's token for @wompbass, from the "womp" Meta
+ * app (`lib/ig-bot/token-store.ts`). It already carries
+ * `instagram_business_basic`, which is all these profile fields need, and the
+ * bot's daily cron keeps it refreshed and alerts if that fails. This module
+ * only reads it. It goes in the `Authorization: Bearer` header, never the URL.
  *
  * Failure behavior: when the live call fails we fall back to the last good
  * snapshot (written daily by the health cron) and mark it `isStale`, so a
@@ -37,7 +35,7 @@ import { readAccessToken, readStatsSnapshot } from "@/lib/instagram-store";
  * let the UI render its explicit unavailable state.
  */
 
-const API_BASE = "https://graph.instagram.com/v21.0";
+const GRAPH_HOST = "https://graph.instagram.com";
 
 const PROFILE_FIELDS = [
   "user_id",
@@ -93,22 +91,50 @@ function formatFetchedAtLabel(date: Date): string {
   }).format(date);
 }
 
+/**
+ * The bot's token and Graph API version, or `null` when this deployment has no
+ * database or bot settings (local dev, usually) or no token has been minted.
+ * Never throws.
+ */
+async function readToken(): Promise<{
+  token: string;
+  graphVersion: string;
+} | null> {
+  if (!isDatabaseConfigured()) return null;
+  const result = readBotSettings();
+  if (!result.ok) return null;
+  try {
+    const stored = await readBotToken(result.settings.tokenKey);
+    if (!stored) return null;
+    return {
+      token: stored.accessToken,
+      graphVersion: result.settings.graphVersion,
+    };
+  } catch (err) {
+    // readBotToken's messages never contain the token.
+    console.warn("[instagram] could not read the bot token:", (err as Error).message);
+    return null;
+  }
+}
+
 async function fetchInstagramInner(
   revalidateSeconds: number,
 ): Promise<InstagramStats | null> {
-  const token = await readAccessToken();
-  if (!token) return null;
+  const stored = await readToken();
+  if (!stored) return null;
 
-  const url = new URL(`${API_BASE}/me`);
+  const url = new URL(`${GRAPH_HOST}/${stored.graphVersion}/me`);
   url.searchParams.set("fields", PROFILE_FIELDS);
-  url.searchParams.set("access_token", token);
 
   let res: Response;
   try {
     res = await fetchWithRetry(
       url.toString(),
       {
-        headers: { accept: "application/json" },
+        headers: {
+          accept: "application/json",
+          authorization: `Bearer ${stored.token}`,
+        },
         next: { revalidate: revalidateSeconds },
       },
       { maxRetries: 3, baseDelayMs: 500 },
