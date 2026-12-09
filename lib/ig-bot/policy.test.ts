@@ -7,6 +7,7 @@ import {
   buildUnifiedAuthorizeUrl,
   daysUntil,
   expiresAtFrom,
+  formatGraphCode,
   redactSecrets,
   shouldRefresh,
 } from "./policy.ts";
@@ -97,5 +98,20 @@ describe("buildUnifiedAuthorizeUrl", () => {
     assert.equal(url.searchParams.get("response_type"), "code");
     assert.equal(url.searchParams.get("state"), "abc");
     assert.equal(url.searchParams.get("scope"), null);
+  });
+});
+
+describe("formatGraphCode", () => {
+  it("joins code and subcode", () => {
+    assert.equal(formatGraphCode(100, 2534037), "100/2534037");
+  });
+
+  it("shows the code alone when there's no subcode", () => {
+    assert.equal(formatGraphCode(190, null), "190");
+  });
+
+  it("shows a dash when there's no code", () => {
+    assert.equal(formatGraphCode(null, null), "-");
+    assert.equal(formatGraphCode(null, 2534037), "-");
   });
 });
