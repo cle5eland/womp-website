@@ -11,7 +11,7 @@ import { redactSecrets } from "./policy";
  *   - Tokens go in the `Authorization: Bearer` header wherever Meta accepts
  *     it. The two token-exchange endpoints are documented with query
  *     parameters only; for those, the URL is never logged or put in an error.
- *   - Errors carry Meta's message and code with every secret involved
+ *   - Errors carry Meta's message, code and subcode with every secret involved
  *     redacted, never a URL or a raw response body.
  */
 
@@ -29,6 +29,8 @@ export class GraphError extends Error {
     message: string,
     readonly status: number,
     readonly code: number | null,
+    /** Meta's error_subcode: tells apart errors that share a code (e.g. 100/2534037). */
+    readonly subcode: number | null = null,
   ) {
     super(message);
     this.name = "GraphError";
@@ -38,7 +40,7 @@ export class GraphError extends Error {
 type Secrets = ReadonlyArray<string | null | undefined>;
 
 type ErrorBody = {
-  error?: { message?: string; code?: number } | string;
+  error?: { message?: string; code?: number; error_subcode?: number } | string;
   error_message?: string;
   error_type?: string;
 };
@@ -50,11 +52,13 @@ async function toGraphError(
 ): Promise<GraphError> {
   let message = `HTTP ${res.status}`;
   let code: number | null = null;
+  let subcode: number | null = null;
   try {
     const body = (await res.json()) as ErrorBody;
     if (body && typeof body.error === "object" && body.error) {
       message = body.error.message ?? message;
       code = typeof body.error.code === "number" ? body.error.code : null;
+      subcode = typeof body.error.error_subcode === "number" ? body.error.error_subcode : null;
     } else if (typeof body?.error_message === "string") {
       message = body.error_message;
     }
@@ -65,6 +69,7 @@ async function toGraphError(
     redactSecrets(`${label}: ${message}`, secrets),
     res.status,
     code,
+    subcode,
   );
 }
 

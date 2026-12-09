@@ -4,6 +4,7 @@ import { sendBotAlert } from "./alert";
 import { KEYWORDS } from "./config";
 import { GraphError, graphHostFor, replyToComment, sendTextMessage } from "./graph";
 import { matchKeyword, pickPublicReply, validateRules, type Channel } from "./keywords";
+import { formatGraphCode } from "./policy";
 import { claimSend, finishSend, recordPublicReply, type SendStatus } from "./send-store";
 import type { BotSettings } from "./settings";
 import { mintUrlFor, readActiveToken } from "./token-store";
@@ -57,15 +58,27 @@ function targetOf(event: BotEvent): Target | null {
 }
 
 /** Meta refused (failed) vs. we can't tell whether it arrived (unknown). */
-function outcomeOf(err: unknown): { status: SendStatus; code: number | null; message: string } {
+function outcomeOf(err: unknown): {
+  status: SendStatus;
+  code: number | null;
+  /** Code and subcode for logs and alerts, e.g. "100/2534037". */
+  codeLabel: string;
+  message: string;
+} {
   if (err instanceof GraphError) {
     return {
       status: err.status === 0 ? "unknown" : "failed",
       code: err.code,
+      codeLabel: formatGraphCode(err.code, err.subcode),
       message: err.message,
     };
   }
-  return { status: "unknown", code: null, message: (err as Error)?.name ?? "error" };
+  return {
+    status: "unknown",
+    code: null,
+    codeLabel: "-",
+    message: (err as Error)?.name ?? "error",
+  };
 }
 
 export async function respondToEvents(
@@ -152,8 +165,8 @@ export async function respondToEvents(
       } catch (err) {
         const outcome = outcomeOf(err);
         await finishSend(claim.id, outcome.status, outcome.code);
-        console.error(`[ig-bot] ${tag} action=dm-${outcome.status} code=${outcome.code ?? "-"}`);
-        await sendBotAlert(`DM ${outcome.status} (${target.channel}, keyword ${rule.keyword}): ${outcome.message}`);
+        console.error(`[ig-bot] ${tag} action=dm-${outcome.status} code=${outcome.codeLabel}`);
+        await sendBotAlert(`DM ${outcome.status} (${target.channel}, keyword ${rule.keyword}, code ${outcome.codeLabel}): ${outcome.message}`);
         continue;
       }
       await finishSend(claim.id, "sent", null);
@@ -181,8 +194,8 @@ export async function respondToEvents(
       } catch (err) {
         const outcome = outcomeOf(err);
         await recordPublicReply(claim.id, outcome.status);
-        console.error(`[ig-bot] ${tag} action=dm-sent public-reply=${outcome.status} code=${outcome.code ?? "-"}`);
-        await sendBotAlert(`public comment reply ${outcome.status} (keyword ${rule.keyword}); the DM did go out: ${outcome.message}`);
+        console.error(`[ig-bot] ${tag} action=dm-sent public-reply=${outcome.status} code=${outcome.codeLabel}`);
+        await sendBotAlert(`public comment reply ${outcome.status} (keyword ${rule.keyword}, code ${outcome.codeLabel}); the DM did go out: ${outcome.message}`);
       }
     } catch (err) {
       // Database trouble or anything unexpected: log, alert, move on.

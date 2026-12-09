@@ -92,3 +92,13 @@ export function buildUnifiedAuthorizeUrl(input: {
   url.searchParams.set("state", input.state);
   return url.toString();
 }
+
+/**
+ * Meta's error code for logs and alerts, with the subcode when there is one:
+ * "100/2534037" (another app owns the conversation) reads differently from a
+ * bare "100". "-" when Meta gave no code (network errors and the like).
+ */
+export function formatGraphCode(code: number | null, subcode: number | null): string {
+  if (code === null) return "-";
+  return subcode === null ? String(code) : `${code}/${subcode}`;
+}
