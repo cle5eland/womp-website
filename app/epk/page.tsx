@@ -4,6 +4,7 @@ import { getPressShots } from "@/lib/get-press-shots";
 import { getInstagramStatsSafe } from "@/lib/instagram-stats";
 import { getSoundcloudStatsSafe } from "@/lib/soundcloud-stats";
 import { getSpotifyArtistDataSafe } from "@/lib/spotify";
+import { getSpotifyReportedStatsSafe } from "@/lib/spotify-reported-stats";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -19,9 +20,10 @@ export const metadata: Metadata = {
 };
 
 export default async function EpkPage() {
-  const [pressShots, spotify, soundcloud, instagram] = await Promise.all([
+  const [pressShots, spotify, spotifyReported, soundcloud, instagram] = await Promise.all([
     Promise.resolve(getPressShots()),
     getSpotifyArtistDataSafe(),
+    getSpotifyReportedStatsSafe(),
     getSoundcloudStatsSafe(soundcloudPermalink),
     getInstagramStatsSafe(),
   ]);
@@ -29,6 +31,7 @@ export default async function EpkPage() {
     <EpkLanding
       pressShots={pressShots}
       spotify={spotify}
+      spotifyReported={spotifyReported}
       soundcloud={soundcloud}
       instagram={instagram}
     />

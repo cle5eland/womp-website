@@ -10,6 +10,7 @@ import { festivals, performancesSupportCopy, profileHighlightImage, recordLabels
 import type { InstagramStatsBundle } from "@/lib/instagram-types";
 import type { SoundcloudStatsBundle } from "@/lib/soundcloud-types";
 import type { SpotifyStatsBundle } from "@/lib/spotify";
+import type { SpotifyReportedStats } from "@/lib/spotify-reported-types";
 
 function ProfileIconLink({
   href,
@@ -76,6 +77,8 @@ const labelsPerformancesFrame =
 type Props = {
   spotify: {
     stats: SpotifyStatsBundle | null;
+    /** Entered by hand from Spotify for Artists. Tiles are hidden without it. */
+    reported: SpotifyReportedStats | null;
     artistUrl?: string;
   };
   soundcloud: {
@@ -103,8 +106,8 @@ export function StreamingSnapshot({
   const scLive = sc.data !== null;
   const igLive = ig.data !== null;
 
-  const monthly = sp.stats?.monthlyListeners ?? null;
-  const streams = sp.stats?.totalTrackedStreams ?? null;
+  const monthly = sp.reported?.monthlyListeners ?? null;
+  const streams = sp.reported?.totalStreams ?? null;
   const spFollowers = sp.stats?.followers ?? null;
 
   const scFollowers = sc.data?.followers ?? null;
@@ -148,24 +151,28 @@ export function StreamingSnapshot({
               </div>
 
               <div className="flex min-h-0 max-lg:flex-none flex-col divide-y divide-white/[0.08] lg:flex-1">
-                <StatTile
-                  bare
-                  dense
-                  className="min-h-0 justify-start lg:flex-1 lg:basis-0 lg:justify-center"
-                  kicker="Right now"
-                  label="Monthly listeners"
-                  value={monthly}
-                  delay={0}
-                />
-                <StatTile
-                  bare
-                  dense
-                  className="min-h-0 justify-start lg:flex-1 lg:basis-0 lg:justify-center"
-                  kicker="All-time"
-                  label="Streams"
-                  value={streams}
-                  delay={0.04}
-                />
+                {monthly !== null ? (
+                  <StatTile
+                    bare
+                    dense
+                    className="min-h-0 justify-start lg:flex-1 lg:basis-0 lg:justify-center"
+                    kicker="Last 28 days"
+                    label="Monthly listeners"
+                    value={monthly}
+                    delay={0}
+                  />
+                ) : null}
+                {streams !== null ? (
+                  <StatTile
+                    bare
+                    dense
+                    className="min-h-0 justify-start lg:flex-1 lg:basis-0 lg:justify-center"
+                    kicker="All-time"
+                    label="Streams"
+                    value={streams}
+                    delay={0.04}
+                  />
+                ) : null}
                 <StatTile
                   bare
                   dense
@@ -180,6 +187,11 @@ export function StreamingSnapshot({
               {!spLive ? (
                 <p className="shrink-0 text-[9px] uppercase tracking-[0.2em] text-zinc-500">
                   Data unavailable — check Spotify creds.
+                </p>
+              ) : null}
+              {sp.reported ? (
+                <p className="shrink-0 text-[9px] uppercase tracking-[0.2em] text-zinc-500">
+                  Listeners and streams as of {sp.reported.asOfLabel}
                 </p>
               ) : null}
         </div>

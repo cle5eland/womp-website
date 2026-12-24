@@ -28,6 +28,12 @@ cp .env.example .env.local
 
 `.env*` is already gitignored, so real secrets stay out of the repo.
 
+### Spotify stats
+
+Followers and top tracks come from the official Web API (`SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`). Monthly listeners and all-time streams aren't in that API, so an admin copies them from Spotify for Artists at `/admin/spotify`, and the press kit shows them with their date. With nothing entered, those two tiles are hidden.
+
+**Don't read them from Spotify's internal endpoints or web pages.** Spotify's Developer Terms prohibit scraping, and it would put the app's API access at risk.
+
 ### SoundCloud API
 
 The SoundCloud stats panel pulls live data from the official SoundCloud API. To enable it, register an app at [developers.soundcloud.com](https://developers.soundcloud.com/docs/api/register-app) and set:

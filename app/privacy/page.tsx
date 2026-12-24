@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { bookingEmail, businessNotice } from "@/lib/epk-data";
+
 export const metadata: Metadata = {
   title: "Privacy",
   description:
@@ -46,6 +48,16 @@ export default function PrivacyPage() {
               <span className="text-zinc-300">@wompbass</span> on Instagram and
               get an automatic reply. The rest of the site does not collect
               anything about you.
+            </p>
+            <p>
+              {businessNotice} Contact:{" "}
+              <a
+                href={`mailto:${bookingEmail}`}
+                className="text-[color:var(--accent)] hover:underline"
+              >
+                {bookingEmail}
+              </a>
+              .
             </p>
           </Section>
 

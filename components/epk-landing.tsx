@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import { PressPhotoCarousel } from "@/components/press-live-carousel";
 import { VideoClipsCarousel } from "@/components/video-clips-carousel";
 import { SiteHeader } from "@/components/site-header";
+import { BusinessNotice } from "@/components/business-notice";
 import { SpotifyProfile } from "@/components/spotify-profile";
 import { StreamingSnapshot } from "@/components/streaming-snapshot";
 import type { PressShot } from "@/lib/epk-data";
@@ -31,6 +32,7 @@ import {
 } from "@/lib/epk-data";
 import type { InstagramStats as InstagramStatsRecord } from "@/lib/instagram-types";
 import type { SpotifyArtistData } from "@/lib/spotify";
+import type { SpotifyReportedStats } from "@/lib/spotify-reported-types";
 import type { SoundcloudStats as SoundcloudStatsRecord } from "@/lib/soundcloud-types";
 
 /** Local calendar day `YYYY-MM-DD` for comparing `upcomingShows[].endDate`. */
@@ -146,11 +148,13 @@ function SectionShell({
 export function EpkLanding({
   pressShots,
   spotify,
+  spotifyReported,
   soundcloud,
   instagram,
 }: {
   pressShots: PressShot[];
   spotify: SpotifyArtistData | null;
+  spotifyReported: SpotifyReportedStats | null;
   soundcloud: SoundcloudStatsRecord | null;
   instagram: InstagramStatsRecord | null;
 }) {
@@ -332,6 +336,7 @@ export function EpkLanding({
             <StreamingSnapshot
               spotify={{
                 stats: spotify?.stats ?? null,
+                reported: spotifyReported,
                 artistUrl: spotify?.artist.url,
               }}
               soundcloud={{
@@ -504,6 +509,7 @@ export function EpkLanding({
             <p className="text-xs uppercase tracking-[0.28em] text-zinc-400">
               © {new Date().getFullYear()} · womp
             </p>
+            <BusinessNotice />
           </div>
           <nav className="flex flex-wrap gap-x-8 gap-y-3">
             {socialLinks.map((link) => (
