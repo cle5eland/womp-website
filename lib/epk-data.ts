@@ -175,7 +175,7 @@ export const upcomingShows = [
     city: "Seattle, WA",
     venue: "Substation · w/ Buku",
     note: "Supporting Buku with WEiRD WAiFU. 21+, music at 9pm.",
-    url: "https://www.eventbrite.com/e/buku-tickets-2004320253834?aff=womp&utm_source=womp&utm_medium=instagram&utm_campaign=buku",
+    url: "https://www.eventbrite.com/e/buku-tickets-2004320253834?aff=womp&utm_source=womp&utm_medium=womp-website&utm_campaign=buku",
   },
 ] as const;
 
