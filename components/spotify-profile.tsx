@@ -276,9 +276,6 @@ export function SpotifyProfile({
                       </p>
                       <p className="mt-0.5 truncate text-[10px] uppercase tracking-[0.18em] text-zinc-500">
                         {track.album.name}
-                        {showArtistMetrics && track.playcount != null
-                          ? ` · ${fmtCount(track.playcount)} plays`
-                          : ""}
                       </p>
                     </button>
                     <span className="text-[11px] tabular-nums text-zinc-500">

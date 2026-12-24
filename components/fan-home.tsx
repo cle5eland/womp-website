@@ -4,6 +4,7 @@ import { useLayoutEffect, useState } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
 
+import { BusinessNotice } from "@/components/business-notice";
 import { SiteHeader } from "@/components/site-header";
 import { SpotifyProfile } from "@/components/spotify-profile";
 import type { SpotifyArtistData } from "@/lib/spotify";
@@ -208,6 +209,7 @@ export function FanHome({ spotify }: { spotify: SpotifyArtistData | null }) {
           <p className="text-xs uppercase tracking-[0.28em] text-zinc-500">
             © {new Date().getFullYear()} · womp
           </p>
+          <BusinessNotice />
         </div>
       </footer>
     </div>

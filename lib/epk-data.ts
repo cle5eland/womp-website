@@ -11,6 +11,14 @@ export const videosDriveFolderUrl =
 
 export const bookingEmail = "booking@djwomp.com";
 
+/**
+ * Who legally operates this site, exactly as on the IRS EIN letter. Shown in
+ * the footers and privacy page: Spotify's business verification compares it
+ * with the application. The EIN itself never belongs in this repo.
+ */
+export const businessLegalName = "Cleveland Thompson V";
+export const businessNotice = `womp is a business operated by ${businessLegalName}.`;
+
 /** Intro line under the hero “womp” title (same copy in the hero box). */
 export const heroTagline =
   "140 Dubstep Producer out of Seattle, WA." as const;
