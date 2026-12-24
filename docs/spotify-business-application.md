@@ -1,8 +1,10 @@
 # Spotify Business tier application (draft)
 
 Apply at https://developer.spotify.com/business/apply, signed in to the Spotify
-account that owns the app. The form is behind that sign-in, so its exact
-questions may differ from the headings here. This repo is public: don't add the
+account that owns the app. The form has four steps: Business, Use Case, Scopes &
+Evidence, and Review. Step 1 below matches the form as of December 24, 2026. The
+later steps only open once step 1 is filled in, so their questions may differ
+from the headings here. This repo is public: don't add the
 EIN, a home address or the EIN letter to this file.
 
 ## Before applying
@@ -14,16 +16,27 @@ EIN, a home address or the EIN letter to this file.
       least one real pre-save has gone through, start to finish.
 - [ ] A pre-save page is live, so reviewers can open it.
 - [ ] The EIN confirmation letter is at hand.
+- [ ] The app's name, description and website in the Spotify dashboard describe
+      womp. It was made for an older project called "The Web".
 
-## Business
+## Step 1: Business
 
-- **Legal name:** Cleveland Thompson V (sole proprietorship)
-- **Known as:** womp, an electronic music artist
-- **Website:** https://www.djwomp.com
-- **Privacy policy:** https://www.djwomp.com/privacy
+| Field | Answer |
+| --- | --- |
+| App | The one whose Client ID the site uses |
+| Country of registration | United States |
+| Registered business name | Cleveland Thompson V, exactly as on the EIN letter |
+| Business registration or tax ID | The EIN (type it in; don't save it here) |
+| Business website | https://www.djwomp.com |
+| Registered address | The address on the EIN letter |
+| First and last name | As on the EIN letter |
+| Business email address | An inbox at djwomp.com that you can open |
 
-If there's a field for business type, choose sole proprietorship. Don't describe
-it as a company or an LLC.
+The email gets a verification message from Persona, Spotify's verification
+provider: `no-reply@eu.frompersona.com` or `no-reply@frompersona.com`.
+
+If anything asks for the business type, it's a sole proprietorship, not a
+company or an LLC. womp is the artist name.
 
 ## What are you building?
 
