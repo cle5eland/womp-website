@@ -19,8 +19,15 @@ import { DEFAULT_SPOTIFY_ARTIST_ID, parseSpotifyArtistId } from "@/lib/spotify-g
 
 const DEFAULT_ARTIST_ID = DEFAULT_SPOTIFY_ARTIST_ID;
 
-const SPOTIFY_API = "https://api.spotify.com/v1";
-const SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token";
+/** Tests point these at a stand-in server; production always uses Spotify. */
+const isProduction = process.env.NODE_ENV === "production";
+const SPOTIFY_API =
+  (!isProduction && process.env.SPOTIFY_TEST_API_BASE) ||
+  "https://api.spotify.com/v1";
+const SPOTIFY_TOKEN_URL = `${
+  (!isProduction && process.env.SPOTIFY_TEST_ACCOUNTS_BASE) ||
+  "https://accounts.spotify.com"
+}/api/token`;
 export const SPOTIFY_ARTIST_ID =
   process.env.SPOTIFY_ARTIST_ID || DEFAULT_ARTIST_ID;
 
@@ -113,13 +120,16 @@ async function getAppToken(): Promise<string> {
   return json.access_token;
 }
 
-async function spotifyFetch<T>(path: string, market = "US"): Promise<T> {
+async function spotifyFetch<T>(
+  path: string,
+  { fresh = false }: { fresh?: boolean } = {},
+): Promise<T> {
   const token = await getAppToken();
   const sep = path.includes("?") ? "&" : "?";
-  const url = `${SPOTIFY_API}${path}${sep}market=${market}`;
+  const url = `${SPOTIFY_API}${path}${sep}market=US`;
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
-    next: { revalidate: 3600 },
+    ...(fresh ? { cache: "no-store" } : { next: { revalidate: 3600 } }),
   });
   if (!res.ok) {
     throw new Error(`Spotify ${path} failed: ${res.status} ${await res.text()}`);
@@ -139,6 +149,40 @@ export async function lookupSpotifyArtistName(
   } catch {
     return null;
   }
+}
+
+type RawAlbum = { id?: string; artists?: { id?: string }[] };
+
+/**
+ * The Spotify album for a release that should be out, or `null` if Spotify
+ * doesn't have it yet. Only accepts an album by the site's own artist, so a
+ * mistyped link or UPC can't put someone else's release in fans' libraries.
+ */
+export async function findReleasedAlbum(release: {
+  spotifyAlbumId: string | null;
+  upc: string | null;
+}): Promise<string | null> {
+  const isOurs = (album: RawAlbum | undefined) =>
+    Boolean(album?.artists?.some((artist) => artist.id === SPOTIFY_ARTIST_ID));
+  try {
+    if (release.spotifyAlbumId) {
+      const album = await spotifyFetch<RawAlbum>(
+        `/albums/${release.spotifyAlbumId}`,
+        { fresh: true },
+      );
+      return isOurs(album) ? release.spotifyAlbumId : null;
+    }
+    if (release.upc) {
+      const found = await spotifyFetch<{ albums?: { items?: RawAlbum[] } }>(
+        `/search?type=album&limit=5&q=${encodeURIComponent(`upc:${release.upc}`)}`,
+        { fresh: true },
+      );
+      return found.albums?.items?.find(isOurs)?.id ?? null;
+    }
+  } catch (err) {
+    console.warn("[spotify] album lookup failed:", (err as Error).message);
+  }
+  return null;
 }
 
 export async function resolveAdminSpotifyArtist(input: string): Promise<

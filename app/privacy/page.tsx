@@ -6,7 +6,7 @@ import { bookingEmail, businessNotice } from "@/lib/epk-data";
 export const metadata: Metadata = {
   title: "Privacy",
   description:
-    "What djwomp.com collects when you use a download gate or message @wompbass on Instagram, why, and how to have it removed.",
+    "What djwomp.com collects when you use a download gate, pre-save a release on Spotify or message @wompbass on Instagram, why, and how to have it removed.",
 };
 
 /**
@@ -15,6 +15,7 @@ export const metadata: Metadata = {
  * download gates collect a name, an email and a SoundCloud handle. It is also
  * the privacy policy URL of the "womp" Meta app (the Instagram keyword bot,
  * lib/ig-bot), and Meta's data-deletion instructions link to #removing-your-data.
+ * Spotify's Developer Terms require one too, for pre-saves (#spotify-pre-saves).
  *
  * Keep this page factually in step with the code. If the gate or the bot
  * starts storing something new, it belongs here.
@@ -37,14 +38,15 @@ export default function PrivacyPage() {
           Privacy
         </h1>
         <p className="mt-3 text-[11px] uppercase tracking-[0.25em] text-zinc-600">
-          Download gates and Instagram messages
+          Downloads, Spotify pre-saves and Instagram messages
         </p>
 
         <div className="mt-10 space-y-8 text-sm leading-relaxed text-zinc-400">
           <Section title="What this covers">
             <p>
               This page describes what happens when you use a free download page
-              on this site, and when you message or comment on{" "}
+              on this site, when you pre-save a release on Spotify, and when
+              you message or comment on{" "}
               <span className="text-zinc-300">@wompbass</span> on Instagram and
               get an automatic reply. The rest of the site does not collect
               anything about you.
@@ -119,13 +121,53 @@ export default function PrivacyPage() {
             </p>
           </Section>
 
-          <Section title="Spotify and Instagram steps">
+          <Section title="Download pages: Spotify and Instagram steps">
             <p>
               If a download asks you to follow on Spotify or Instagram, we send
               you to the artist&apos;s profile. Follow happens on that platform,
               not in our app. Coming back and pressing &quot;I followed&quot; is
               how we mark that step done. We cannot see whether you actually
               followed.
+            </p>
+          </Section>
+
+          <Section title="Spotify pre-saves" id="spotify-pre-saves">
+            <p>
+              When you press &quot;Pre-save on Spotify&quot;, Spotify asks you
+              to let this site add to your library. When the release comes out
+              we use that once, to save that one release, and nothing else. We
+              can&apos;t see your library, playlists, listening history or
+              password, and we never follow anyone for you. Until then we store:
+            </p>
+            <ul className="space-y-2">
+              <Item>Your Spotify account ID, so you are only added once.</Item>
+              <Item>
+                The access Spotify gives us (a &quot;refresh token&quot;),
+                encrypted.
+              </Item>
+              <Item>
+                Which release you pre-saved and when, and whether saving it has
+                worked. A cookie in your browser remembers which pre-save is
+                yours.
+              </Item>
+            </ul>
+            <p>
+              Your account ID and access are deleted as soon as the release is
+              saved, or once it is clear it can&apos;t be. What is left is a
+              record that someone pre-saved, with nothing that says who.
+            </p>
+            <p>
+              To cancel, press &quot;Cancel pre-save&quot; on the same page,
+              which deletes all of it straight away. On another device, press
+              the pre-save button again first and the cancel link will appear.
+              You can also remove this site&apos;s access in your{" "}
+              <a
+                href="https://www.spotify.com/account/apps/"
+                className="text-[color:var(--accent)] hover:underline"
+              >
+                Spotify account settings
+              </a>
+              .
             </p>
           </Section>
 
@@ -168,7 +210,9 @@ export default function PrivacyPage() {
 
           <Section title="How long we keep it">
             <p>
-              Instagram auto-reply records are deleted after 8 days. If you start
+              Instagram auto-reply records are deleted after 8 days. Spotify
+              pre-save access is deleted when the release is saved, and never
+              kept longer than 180 days. If you start
               a download and do not finish, the partial record is deleted
               automatically after 30 days. If you complete a download, we
               keep the record so you can come back and download the file again,
