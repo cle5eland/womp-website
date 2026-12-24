@@ -16,8 +16,8 @@ EIN, a home address or the EIN letter to this file.
       least one real pre-save has gone through, start to finish.
 - [ ] A pre-save page is live, so reviewers can open it.
 - [ ] The EIN confirmation letter is at hand.
-- [ ] The app's name, description and website in the Spotify dashboard describe
-      womp. It was made for an older project called "The Web".
+- [x] The app's name, description and website in the Spotify dashboard describe
+      womp.
 
 ## Step 1: Business
 
