@@ -14,6 +14,7 @@
   "dependencies": {
     "@vercel/blob": "^2.8.0",
     "@vercel/global-config": "^1.5.1",
+    "@vercel/schedules": "^0.1.0",
     "framer-motion": "^12.38.0",
     "next": "^16.2.6",
     "postgres": "^3.4.9",

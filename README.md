@@ -34,6 +34,10 @@ Followers and top tracks come from the official Web API (`SPOTIFY_CLIENT_ID` / `
 
 **Don't read them from Spotify's internal endpoints or web pages.** Spotify's Developer Terms prohibit scraping, and it would put the app's API access at risk.
 
+### Spotify pre-saves
+
+A fan signs in to Spotify at `/presave/<slug>` before a release, and an hourly job saves the release to their library once it's out. Pre-saves are managed at `/admin/presaves`. Setup, rules and limits are in [`docs/spotify-presave.md`](docs/spotify-presave.md). Until Spotify approves the app for its Business tier, only the app's owner and five people added in the Spotify dashboard can use it.
+
 ### SoundCloud API
 
 The SoundCloud stats panel pulls live data from the official SoundCloud API. To enable it, register an app at [developers.soundcloud.com](https://developers.soundcloud.com/docs/api/register-app) and set:
@@ -60,7 +64,7 @@ Design notes and the reasoning behind the constraints live in [`docs/download-ga
 - **One SoundCloud action per click, no bulk button.** SoundCloud's API terms only permit acting on a user's behalf for actions "specifically and deliberately initiated by the user". Comment text is always written by the fan and never pre-filled.
 - **Spotify and Instagram follows are honor-system.** The gate opens the profile; the fan follows there and attests. We do not request a Spotify or Instagram user grant.
 - **The gated file is never SoundCloud audio.** The terms prohibit apps that persist or re-serve SoundCloud content, so the deliverable is always a file you upload or a URL you host. There is deliberately no code path from a track to a download.
-- **Fan OAuth tokens are never stored.** SoundCloud tokens live in an encrypted cookie for their ~1 hour lifetime. Download entitlement comes from our own unlock record, so it survives token expiry.
+- **Gates never store fan OAuth tokens.** (Spotify pre-saves do, until release day; see below.) SoundCloud tokens live in an encrypted cookie for their ~1 hour lifetime. Download entitlement comes from our own unlock record, so it survives token expiry.
 - **The comment endpoint is not idempotent.** `gate_unlocks.commented_at` is the guard that stops a refresh from posting duplicate comments — check it before calling the API.
 
 ### Setup

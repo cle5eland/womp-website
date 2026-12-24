@@ -1,5 +1,16 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app/api/presave/release/route.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "presave-release": {
+      "schedule": "5 * * * *",
+      "function": "api/presave/release"
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/instagram-health",

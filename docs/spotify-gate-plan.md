@@ -1,6 +1,13 @@
 # Spotify Download-Gate Steps — Design Plan
 
 Status: **implemented** (v1: email-first identity + honor-system Spotify follow).
+
+> **Update, December 2026:** Spotify replaced its quota modes with Personal,
+> Business and Partner tiers, so the quota facts below are out of date. The gate
+> itself is unchanged and still has no Spotify sign-in. Pre-saves are now a
+> separate feature that does use one: see
+> [`docs/spotify-presave.md`](spotify-presave.md).
+
 The SoundCloud gate this extends is documented in
 [`docs/download-gate-plan.md`](download-gate-plan.md).
 

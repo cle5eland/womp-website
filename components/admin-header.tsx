@@ -6,6 +6,7 @@ import { useState } from "react";
 
 const ADMIN_LINKS = [
   { href: "/admin/gates", label: "Gates" },
+  { href: "/admin/presaves", label: "Pre-saves" },
   { href: "/admin/spotify", label: "Spotify stats" },
 ];
 
