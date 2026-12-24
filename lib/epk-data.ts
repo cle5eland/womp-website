@@ -169,6 +169,14 @@ export const upcomingShows = [
     note: "Southern West Virginia's bass-leaning EDM festival.",
     url: "https://www.mountainwubz.com/",
   },
+  {
+    date: "Feb 18, 2027",
+    endDate: "2027-02-18",
+    city: "Seattle, WA",
+    venue: "Substation · w/ Buku",
+    note: "Supporting Buku with WEiRD WAiFU. 21+, music at 9pm.",
+    url: "https://www.eventbrite.com/e/buku-tickets-2004320253834?aff=womp&utm_source=womp&utm_medium=instagram&utm_campaign=buku",
+  },
 ] as const;
 
 export const videos = [
